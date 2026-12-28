@@ -1,0 +1,497 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+ * NEXUS · 人文编辑感 × 精密仪器美学设计系统（参考 trans86.com 视觉语法）
+ * 三套皮肤：暖纸手账 (paper) · 奶油抹茶 (matcha) · 深焙暗夜 (dark)
+ * ========================================================================== */
+:root,
+[data-theme="paper"] {
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --bg: #f6f1e9;
+  --bg-glow:
+    radial-gradient(92% 46% at 88% 0%, rgba(214, 152, 108, 0.14) 0%, rgba(214, 152, 108, 0) 64%),
+    radial-gradient(76% 40% at 12% 14%, rgba(164, 186, 150, 0.11) 0%, rgba(164, 186, 150, 0) 60%);
+  --sidebar-bg: linear-gradient(180deg, #faf6ef 0%, #f1e9dc 100%);
+  --surface: #fbf8f3;
+  --surface-2: #efe7da;
+  --surface-3: #e5dac9;
+  --glass: rgba(255, 251, 245, 0.72);
+  --glass-strong: rgba(255, 251, 245, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.78);
+
+  --text: #211a14;
+  --ink-2: #5f5246;
+  --muted: #9a8b7c;
+  --line: rgba(70, 48, 28, 0.11);
+  --line-strong: rgba(70, 48, 28, 0.22);
+
+  --accent: #c2683a;
+  --accent-fill: #15100c;
+  --accent-soft: rgba(194, 104, 58, 0.13);
+  --accent-line: rgba(194, 104, 58, 0.28);
+  --on-accent: #fbf8f3;
+
+  --secondary: #5e8253;
+  --secondary-soft: rgba(94, 130, 83, 0.13);
+  --ok: #4c7c40;
+  --warn: #a77220;
+  --danger: #bc463b;
+  --track: #e6dccb;
+
+  /* 招牌双层胶囊与圆旋钮 Token */
+  --pill-bg: #efe3d1;
+  --pill-edge: rgba(255, 255, 255, 0.88);
+  --pill-ink: #241a13;
+  --knob-bg: #15100c;
+  --knob-ink: #ffffff;
+
+  --nav-bar: rgba(21, 16, 12, 0.92);
+  --nav-ink: rgba(247, 239, 227, 0.56);
+  --nav-active: #f3c49d;
+
+  --shadow: 0 1px 1px rgba(60, 40, 20, 0.04), 0 10px 28px -14px rgba(60, 40, 20, 0.16);
+  --shadow-lg: 0 32px 72px -32px rgba(52, 34, 16, 0.34);
+}
+
+[data-theme="matcha"] {
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --bg: #f5f4ec;
+  --bg-glow:
+    radial-gradient(90% 48% at 86% 0%, rgba(139, 170, 126, 0.17) 0%, rgba(139, 170, 126, 0) 64%),
+    radial-gradient(76% 42% at 10% 18%, rgba(212, 178, 126, 0.11) 0%, rgba(212, 178, 126, 0) 60%);
+  --sidebar-bg: linear-gradient(180deg, #faf9f3 0%, #edf0e3 100%);
+  --surface: #fcfcf8;
+  --surface-2: #edf0e4;
+  --surface-3: #dfe5d4;
+  --glass: rgba(252, 252, 246, 0.74);
+  --glass-strong: rgba(252, 252, 246, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.82);
+
+  --text: #1f241d;
+  --ink-2: #515a4d;
+  --muted: #848e7f;
+  --line: rgba(74, 102, 64, 0.12);
+  --line-strong: rgba(74, 102, 64, 0.24);
+
+  --accent: #557b48;
+  --accent-fill: #1b2418;
+  --accent-soft: rgba(114, 152, 100, 0.15);
+  --accent-line: rgba(85, 123, 72, 0.3);
+  --on-accent: #fafcf8;
+
+  --secondary: #b96940;
+  --secondary-soft: rgba(185, 105, 64, 0.12);
+  --ok: #48783d;
+  --warn: #a67721;
+  --danger: #bd483e;
+  --track: #dde4d5;
+
+  --pill-bg: #e6ecd9;
+  --pill-edge: rgba(255, 255, 255, 0.88);
+  --pill-ink: #1e261c;
+  --knob-bg: #1b2418;
+  --knob-ink: #ffffff;
+
+  --nav-bar: rgba(27, 36, 24, 0.93);
+  --nav-ink: rgba(244, 248, 240, 0.56);
+  --nav-active: #c2dfa9;
+
+  --shadow: 0 1px 1px rgba(42, 62, 34, 0.04), 0 10px 28px -14px rgba(56, 82, 46, 0.16);
+  --shadow-lg: 0 32px 72px -32px rgba(42, 62, 34, 0.32);
+}
+
+[data-theme="dark"] {
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --bg: #0a0806;
+  --bg-glow:
+    radial-gradient(96% 48% at 84% 0%, rgba(227, 154, 104, 0.13) 0%, rgba(227, 154, 104, 0) 64%),
+    radial-gradient(72% 40% at 14% 20%, rgba(140, 178, 124, 0.08) 0%, rgba(140, 178, 124, 0) 60%);
+  --sidebar-bg: linear-gradient(180deg, #130e0a 0%, #0a0806 100%);
+  --surface: #1b140f;
+  --surface-2: #241b14;
+  --surface-3: #30241b;
+  --glass: rgba(34, 25, 19, 0.62);
+  --glass-strong: rgba(38, 28, 21, 0.86);
+  --glass-border: rgba(255, 236, 214, 0.1);
+
+  --text: #f3ebe1;
+  --ink-2: #bfae9c;
+  --muted: #85766a;
+  --line: rgba(255, 236, 214, 0.09);
+  --line-strong: rgba(255, 236, 214, 0.18);
+
+  --accent: #e39a68;
+  --accent-fill: #f3ebe1;
+  --accent-soft: rgba(227, 154, 104, 0.15);
+  --accent-line: rgba(227, 154, 104, 0.28);
+  --on-accent: #120d0a;
+
+  --secondary: #9ac089;
+  --secondary-soft: rgba(154, 192, 137, 0.14);
+  --ok: #84c173;
+  --warn: #e4b15d;
+  --danger: #ff8776;
+  --track: #2e231b;
+
+  --pill-bg: #2e2118;
+  --pill-edge: rgba(255, 228, 196, 0.15);
+  --pill-ink: #f3e7d8;
+  --knob-bg: #f3ebe1;
+  --knob-ink: #120d0a;
+
+  --nav-bar: rgba(22, 16, 12, 0.94);
+  --nav-ink: rgba(243, 235, 225, 0.5);
+  --nav-active: #e39a68;
+
+  --shadow: 0 1px 1px rgba(0, 0, 0, 0.26), 0 14px 36px -14px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 36px 84px -32px rgba(0, 0, 0, 0.85);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  background-image: var(--bg-glow);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.55;
+}
+
+/* ========== 人文衬线与等宽编号排版工具类 ========== */
+.font-serif-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+}
+
+.font-mono-index {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.th-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ========== 温润抬升卡片与内嵌玻璃层 ========== */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: inset 0 1px 0 var(--glass-border), var(--shadow);
+  transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease), border-color 0.24s var(--ease);
+}
+
+.card-subtle {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+/* ========== 招牌双层胶囊按钮 + 圆形实心箭头旋钮 ========== */
+.th-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 40px;
+  padding: 0 4px 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--pill-ink);
+  background: color-mix(in srgb, var(--pill-bg) 78%, var(--surface));
+  box-shadow: inset 0 1px 0 var(--pill-edge), 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 24px -16px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  transition: transform 0.32s var(--ease), box-shadow 0.32s var(--ease), border-color 0.24s var(--ease);
+}
+
+.th-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+}
+
+.th-pill:active {
+  transform: scale(0.97);
+}
+
+.th-pill-knob {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--knob-bg);
+  color: var(--knob-ink);
+  transition: transform 0.32s var(--ease);
+}
+
+.th-pill:hover .th-pill-knob {
+  transform: scale(1.06);
+}
+
+/* ========== 标志性黑边大圆角胶囊输入框 ========== */
+.th-input-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 5px 5px 5px 16px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--text);
+  box-shadow: 0 8px 24px -16px rgba(0, 0, 0, 0.25);
+  transition: box-shadow 0.24s var(--ease), border-color 0.24s var(--ease);
+}
+
+.th-input-pill:focus-within {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 10px 26px -14px rgba(0, 0, 0, 0.24);
+  border-color: var(--accent);
+}
+
+.th-input-pill input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.th-input-pill input::placeholder {
+  color: var(--muted);
+}
+
+.th-input-pill-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+  background: var(--knob-bg);
+  color: var(--knob-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.16s ease, transform 0.14s ease;
+}
+
+.th-input-pill-submit:active {
+  transform: scale(0.96);
+}
+
+/* ========== 标准输入框与次级按钮 ========== */
+.input-field {
+  width: 100%;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease), background 0.2s var(--ease);
+}
+
+.input-field::placeholder {
+  color: var(--muted);
+}
+
+.input-field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--surface);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  background: var(--knob-bg);
+  color: var(--knob-ink);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -12px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.16s ease, transform 0.14s var(--ease);
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+}
+
+.btn-primary:active {
+  transform: scale(0.97);
+}
+
+.btn-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--pill-edge);
+  transition: background 0.18s var(--ease), border-color 0.18s var(--ease), transform 0.14s var(--ease);
+}
+
+.btn-ghost:hover {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.btn-ghost:active {
+  transform: scale(0.97);
+}
+
+/* ========== 圆章图标切换器（参考 trans86 模型圆章列） ========== */
+.th-tile-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  color: var(--muted);
+  transition: color 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.th-tile-circle {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--pill-edge), 0 4px 12px -8px rgba(0, 0, 0, 0.2);
+  transition: all 0.26s var(--ease);
+}
+
+.th-tile-btn.active {
+  color: var(--text);
+}
+
+.th-tile-btn.active .th-tile-circle {
+  border: 1.8px solid var(--text);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 8px 18px -10px rgba(0, 0, 0, 0.24);
+  transform: translateY(-1px);
+}
+
+.pill-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  color: var(--muted);
+  background: transparent;
+  transition: all 0.2s var(--ease);
+}
+
+.pill-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--line-strong);
+  box-shadow: inset 0 1px 0 var(--pill-edge), 0 2px 8px -4px rgba(0, 0, 0, 0.16);
+}
+
+/* ========== 横向无滚动条（手机典藏卡片滑动区） ========== */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.fade-up {
+  animation: fadeUp 0.34s var(--ease) both;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 99px;
+}

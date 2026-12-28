@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>NEXUS · 个人自律与复盘工作台</title>
+    <meta
+      name="description"
+      content="NEXUS · 个人自律与复盘工作台：今日典藏状态牌、AI 留白计划、饮食喝水、运动打卡、预算记账、快速记录与每日复盘，数据全部保留在本机。"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta id="theme-color-meta" name="theme-color" content="#f6f1e9" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta id="apple-status-bar-meta" name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="NEXUS" />
+    <meta name="format-detection" content="telephone=no" />
+    <!-- 首帧 0ms 同步主题初始化脚本：彻底消除暗色模式冷启动白屏闪烁 -->
+    <script>
+      (function () {
+        var COLORS = { paper: '#f6f1e9', matcha: '#f5f4ec', dark: '#0a0806' };
+        var pref = 'system';
+        var lightSkin = 'paper';
+        try {
+          var saved = localStorage.getItem('nexus-os-theme');
+          if (saved === 'paper' || saved === 'matcha' || saved === 'dark' || saved === 'system') {
+            pref = saved;
+          }
+          var savedLight = localStorage.getItem('nexus-os-light-skin');
+          if (savedLight === 'paper' || savedLight === 'matcha') {
+            lightSkin = savedLight;
+          }
+        } catch (e) {}
+        var sysDark =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var resolved = pref === 'system' ? (sysDark ? 'dark' : lightSkin) : pref;
+        var isDark = resolved === 'dark';
+        var bg = COLORS[resolved] || COLORS.paper;
+        var root = document.documentElement;
+        root.setAttribute('data-theme', resolved);
+        root.classList.toggle('dark', isDark);
+        root.style.colorScheme = isDark ? 'dark' : 'light';
+        root.style.backgroundColor = bg;
+        var tc = document.getElementById('theme-color-meta');
+        if (tc) tc.setAttribute('content', bg);
+        var sb = document.getElementById('apple-status-bar-meta');
+        if (sb) sb.setAttribute('content', isDark ? 'black-translucent' : 'default');
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
