@@ -3,7 +3,7 @@
  * - 离线可用 + 后台静默更新静态资源
  * - 本地通知采用纯白单色 badge-96.png，点击可精准跳转至对应 Hash 路由
  */
-const CACHE = 'nexus-life-os-v7';
+const CACHE = 'nexus-life-os-v8';
 const SHELL = [
   './',
   './index.html',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(new Request(req, { cache: 'no-cache' }))
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();

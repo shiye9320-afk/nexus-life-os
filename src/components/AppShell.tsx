@@ -101,22 +101,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           type="button"
           onClick={handleBrandClick}
           title={location.pathname === '/' ? '点我重播瑞士表盘开机秀' : '返回今日首页'}
-          className="group mb-6 flex cursor-pointer items-center gap-2.5 px-1 text-left transition-transform active:scale-95"
+          className="group mb-6 flex cursor-pointer items-center px-1 text-left transition-transform active:scale-95"
         >
-          <img
-            key={dialSpinTick}
-            src="./icons/icon-192.png?v=6"
-            alt="NEXUS"
-            className={`block h-9 w-9 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover transition-transform duration-300 group-hover:rotate-12 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
-          />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-[21px] font-black leading-none tracking-tight">
+            <div className="flex items-center gap-2">
+              <span className="font-display text-[24px] font-black leading-none tracking-tight">
                 NEXUS
               </span>
-              <span className="inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e] transition-transform duration-200 group-hover:scale-125" />
+              <span
+                key={dialSpinTick}
+                className={`inline-block h-3.5 w-3.5 border-2 border-[var(--border-ink)] bg-[#ff2e2e] transition-transform duration-200 group-hover:scale-125 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
+              />
             </div>
-            <div className="th-label mt-1 !text-[9px]">LIFE OS · BRUTAL</div>
+            <div className="th-label mt-1.5 !text-[9.5px]">LIFE OS · BRUTAL</div>
           </div>
         </button>
 
@@ -208,20 +205,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           onClick={handleBrandClick}
           aria-label={location.pathname === '/' ? '重播瑞士表盘开机动画' : '返回今日首页'}
           title={location.pathname === '/' ? '点我重播开机秀' : '返回今日'}
-          className="group flex cursor-pointer items-center gap-2 transition-transform active:scale-95"
+          className="group flex cursor-pointer items-center gap-1.5 transition-transform active:scale-95"
         >
-          <img
+          <span className="font-display text-[22px] font-black leading-none tracking-tight">
+            NEXUS
+          </span>
+          <span
             key={dialSpinTick}
-            src="./icons/icon-192.png?v=6"
-            alt="NEXUS"
-            className={`block h-8 w-8 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
+            className={`inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e] transition-transform duration-200 group-hover:scale-125 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
           />
-          <div className="flex items-center gap-1.5">
-            <span className="font-display text-[20px] font-black leading-none tracking-tight">
-              NEXUS
-            </span>
-            <span className="inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e]" />
-          </div>
         </button>
 
         <div className="flex items-center gap-2">

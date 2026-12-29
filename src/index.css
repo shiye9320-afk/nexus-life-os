@@ -409,15 +409,15 @@ body.nexus-booting .nb-stagger {
   transform: translate3d(0, 18px, 0);
 }
 
-body.nexus-ready .nb-stagger {
-  animation: nbStaggerSpring 0.46s cubic-bezier(0.22, 1.24, 0.36, 1) both;
+body.nexus-intro .nb-stagger {
+  animation: nbStaggerSpring 0.44s cubic-bezier(0.22, 1.24, 0.36, 1) both;
 }
-body.nexus-ready .nb-stagger-1 { animation-delay: 0.02s; }
-body.nexus-ready .nb-stagger-2 { animation-delay: 0.08s; }
-body.nexus-ready .nb-stagger-3 { animation-delay: 0.14s; }
-body.nexus-ready .nb-stagger-4 { animation-delay: 0.20s; }
-body.nexus-ready .nb-stagger-5 { animation-delay: 0.26s; }
-body.nexus-ready .nb-stagger-6 { animation-delay: 0.32s; }
+body.nexus-intro .nb-stagger-1 { animation-delay: 0.02s; }
+body.nexus-intro .nb-stagger-2 { animation-delay: 0.07s; }
+body.nexus-intro .nb-stagger-3 { animation-delay: 0.12s; }
+body.nexus-intro .nb-stagger-4 { animation-delay: 0.17s; }
+body.nexus-intro .nb-stagger-5 { animation-delay: 0.22s; }
+body.nexus-intro .nb-stagger-6 { animation-delay: 0.27s; }
 
 /* 6. Tab 路由切换干脆硬朗动效 */
 @keyframes nbPageSlide {
