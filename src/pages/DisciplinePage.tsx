@@ -204,7 +204,7 @@ export const DisciplinePage: React.FC = () => {
           {/* 饮水节律硬边大卡（双层无缝流动波浪水位背景） */}
           <section className="nb-box relative overflow-hidden p-5 lg:col-span-6">
             <WaterWaveFill
-              percent={todayWaterTotal > 0 ? Math.max(14, waterPct * 0.48) : 0}
+              percent={todayWaterTotal > 0 ? Math.min(88, Math.round(16 + (waterPct / 100) * 72)) : 0}
               valueKey={todayWaterTotal}
               waveHeight={22}
             />

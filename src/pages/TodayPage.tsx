@@ -283,13 +283,17 @@ export const TodayPage: React.FC = () => {
   };
 
   const handleAddWater = async (amount: number) => {
-    await db.waterLogs.add({
-      id: uid('water'),
-      date: selectedDate,
-      amount,
-      time: nowTimeStr(),
-    });
-    showToast(`饮水 +${amount} ml`);
+    try {
+      await db.waterLogs.add({
+        id: uid('water'),
+        date: selectedDate,
+        amount,
+        time: nowTimeStr(),
+      });
+      showToast(`饮水 +${amount} ml`);
+    } catch {
+      showToast('饮水记录写入失败，请刷新重试', 'err');
+    }
   };
 
   const handleUndoWater = async () => {
@@ -501,15 +505,22 @@ export const TodayPage: React.FC = () => {
           </div>
         </button>
 
-        {/* 02 饮水（双层无缝流动正弦波浪水位 + 点击直接 +250ml） */}
-        <button
-          type="button"
+        {/* 02 饮水（双层无缝流动正弦波浪水位 + 点击直接 +250ml；改用 div[role=button] 避免手机 button 内部定位塌陷） */}
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => handleAddWater(250)}
-          className="nb-btn relative flex flex-col items-stretch justify-between overflow-hidden p-3.5 text-left"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleAddWater(250);
+            }
+          }}
+          className="nb-btn relative !flex flex-col items-stretch justify-between overflow-hidden p-3.5 text-left"
           style={{ background: 'var(--surface)', color: 'var(--text)' }}
         >
           <WaterWaveFill
-            percent={waterTotal > 0 ? Math.max(22, waterPercent) : 0}
+            percent={waterTotal > 0 ? Math.min(92, Math.round(18 + (waterPercent / 100) * 74)) : 0}
             valueKey={waterTotal}
             waveHeight={18}
           />
@@ -526,7 +537,7 @@ export const TodayPage: React.FC = () => {
           <div className="relative z-10 mt-1.5 text-[11px] font-bold" style={{ color: 'var(--secondary)' }}>
             点我喝水涨水位 ({waterPercent}%)
           </div>
-        </button>
+        </div>
 
         {/* 03 运动 */}
         <button

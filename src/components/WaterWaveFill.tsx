@@ -1,19 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 interface WaterWaveFillProps {
-  /** 水位容器占比（0 - 100），为 0 时平滑收起 */
+  /** 视觉水位高度百分比（0 - 96），采用纯 GPU translate3d 位移，彻底避免移动端 button 百分比 height 塌陷 */
   percent: number;
-  /** 实际饮水总量（ml），数值上涨时触发一次倒水涌浪荡漾反馈 */
+  /** 实际饮水总量（ml），上涨时触发倒水涌浪晃动反馈 */
   valueKey: number;
-  /** 波浪带高度（小卡片用 18，大卡片用 24） */
+  /** 波浪带高度（小卡片 18px，大卡片 24px） */
   waveHeight?: number;
 }
 
 /**
- * 数学无缝循环的双层 SVG 正弦流动水位组件：
- * - 后浪（慢速反向半透明浅浪）+ 前浪（电光蓝主浪线 + 折射高光细线）形成真实液体视差流动
- * - 宽 200% 精准拼接两个全等正弦周期，translate3d(0 -> -50%) 实现 0 跳变永恒流动
- * - 每次加水触发 0.65s 液面轻晃涌浪，水位 >= 28% 时点缀克制的缓慢上浮微气泡
+ * 全移动端内核 100% 兼容的双层无缝正弦流动水位组件：
+ * - 外层固定 inset: 0 裁切，内部水体通过 translate3d(0, 100% - percent%, 0) 纯 GPU 上升
+ * - 彻底绕开部分 Android / vivo / iOS 浏览器在按钮容器内解析 height: XX% 塌陷为 0 的经典兼容坑
+ * - 宽 200% 拼接两段全等正弦波，translate3d(0 -> -50%) 实现 0 跳变永恒流动
  */
 export const WaterWaveFill: React.FC<WaterWaveFillProps> = ({
   percent,
@@ -26,33 +26,44 @@ export const WaterWaveFill: React.FC<WaterWaveFillProps> = ({
   useEffect(() => {
     if (valueKey > prevValRef.current) {
       setSurging(true);
-      const t = window.setTimeout(() => setSurging(false), 680);
+      const t = window.setTimeout(() => setSurging(false), 660);
       prevValRef.current = valueKey;
       return () => window.clearTimeout(t);
     }
     prevValRef.current = valueKey;
   }, [valueKey]);
 
-  const clamped = Math.max(0, Math.min(100, percent));
+  const clamped = Math.max(0, Math.min(96, percent));
   const visible = valueKey > 0 && clamped > 0;
+  // 0% 时沉在卡片底边以下（104%），有水时平滑升至 (100 - clamped)%
+  const offsetY = visible ? 100 - clamped : 106;
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden"
-      style={{
-        height: visible ? `${clamped}%` : '0%',
-        transition: 'height 0.72s cubic-bezier(0.22, 1.14, 0.36, 1)',
-      }}
+      className="pointer-events-none absolute inset-0 overflow-hidden"
     >
-      {visible && (
-        <div className={`relative h-full w-full ${surging ? 'nb-wave-surge' : ''}`}>
+      {/* 液面垂直升降层（纯 GPU transform，所有手机内核 100% 稳定丝滑） */}
+      <div
+        className="absolute inset-0"
+        style={{
+          transform: `translate3d(0, ${offsetY}%, 0)`,
+          transition: 'transform 0.68s cubic-bezier(0.22, 1.14, 0.36, 1)',
+          opacity: visible ? 1 : 0,
+          willChange: 'transform',
+        }}
+      >
+        {/* 倒水涌浪微晃层（向下多延伸 28px 缓冲，上弹时底边绝不露白） */}
+        <div
+          className={`relative h-full w-full ${surging ? 'nb-wave-surge' : ''}`}
+          style={{ paddingBottom: '28px' }}
+        >
           {/* 1. 顶部无缝双层视差正弦波浪带 */}
           <div
             className="absolute inset-x-0 top-0 overflow-hidden"
             style={{ height: `${waveHeight}px` }}
           >
-            {/* 后层浅浪：错速反向流动制造水体纵深 */}
+            {/* 后层浅浪：错速反向流动制造纵深 */}
             <svg
               viewBox="0 0 240 24"
               preserveAspectRatio="none"
@@ -70,7 +81,7 @@ export const WaterWaveFill: React.FC<WaterWaveFillProps> = ({
               />
             </svg>
 
-            {/* 前层主浪：电光蓝清晰波浪线 + 液面高光折光 */}
+            {/* 前层主浪：清晰电光蓝流动波浪线 + 高光折光 */}
             <svg
               viewBox="0 0 240 24"
               preserveAspectRatio="none"
@@ -83,7 +94,7 @@ export const WaterWaveFill: React.FC<WaterWaveFillProps> = ({
               <path
                 d="M0 14.5 Q30 24 60 14.5 T120 14.5 T180 14.5 T240 14.5"
                 fill="none"
-                stroke="rgba(255, 255, 255, 0.52)"
+                stroke="rgba(255, 255, 255, 0.55)"
                 strokeWidth="1.2"
               />
               <path
@@ -96,16 +107,16 @@ export const WaterWaveFill: React.FC<WaterWaveFillProps> = ({
             </svg>
           </div>
 
-          {/* 2. 主浪下方严格贴合水体（零半透明重叠线） */}
+          {/* 2. 主浪下方严丝合缝水体（底部延展 -28px 防涌浪露白） */}
           <div
-            className="absolute inset-x-0 bottom-0"
+            className="absolute inset-x-0"
             style={{
               top: `${waveHeight}px`,
+              bottom: '-28px',
               background: 'var(--water-body)',
             }}
           >
-            {/* 水体足够深时，点缀 3 颗缓慢上浮的清凉微气泡 */}
-            {clamped >= 28 && (
+            {visible && clamped >= 26 && (
               <>
                 <span className="nb-water-bubble nb-wb-1" />
                 <span className="nb-water-bubble nb-wb-2" />
@@ -114,7 +125,7 @@ export const WaterWaveFill: React.FC<WaterWaveFillProps> = ({
             )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };
