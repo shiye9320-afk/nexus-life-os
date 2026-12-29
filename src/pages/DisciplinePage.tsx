@@ -16,16 +16,22 @@ import {
   ArrowRight,
   Pause,
   Play,
+  ArrowLeftRight,
+  ArrowUp,
+  ArrowDown,
+  X,
 } from 'lucide-react';
 import {
   db,
   DEFAULT_TARGETS,
+  EXERCISE_ALTERNATIVES,
   FITNESS_CORE_PRINCIPLE,
   FITNESS_GOAL_TEXT,
   QUICK_FOODS,
   TRAINING_PRINCIPLES,
   WEEKLY_FITNESS_PLAN,
   type ExerciseKind,
+  type FitnessDayPlan,
   type FitnessExercise,
 } from '../lib/db';
 import { formatShortDay, nowTimeStr, recentDateKeys, toDateKey, uid } from '../lib/date';
@@ -383,12 +389,154 @@ export const DisciplinePage: React.FC = () => {
     showToast('自定义训练已打卡');
   };
 
+  // ================= 自定义可编辑 7 天课表（支持换动作 / 删除 / 新增 / 排序 / 恢复默认） =================
+  const customPlanRow = useLiveQuery(() => db.kv.get('custom-fitness-plan'), []);
+  const weeklyPlan: FitnessDayPlan[] = useMemo(() => {
+    const saved = customPlanRow?.value as FitnessDayPlan[] | undefined;
+    if (Array.isArray(saved) && saved.length === 7) return saved;
+    return WEEKLY_FITNESS_PLAN;
+  }, [customPlanRow]);
+
+  const [editPlanMode, setEditPlanMode] = useState(false);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editSets, setEditSets] = useState(3);
+  const [editPrescription, setEditPrescription] = useState('');
+  const [editKind, setEditKind] = useState<ExerciseKind>('compound');
+  const [editRestSec, setEditRestSec] = useState(90);
+
+  const [showAddExForm, setShowAddExForm] = useState(false);
+  const [addExTitle, setAddExTitle] = useState('');
+  const [addExSets, setAddExSets] = useState(3);
+  const [addExPrescription, setAddExPrescription] = useState('3组 × 8–12次');
+  const [addExKind, setAddExKind] = useState<ExerciseKind>('compound');
+  const [addExRestSec, setAddExRestSec] = useState(90);
+
+  const persistWeeklyPlan = async (next: FitnessDayPlan[]) => {
+    await db.kv.put({ key: 'custom-fitness-plan', value: next });
+  };
+
+  const openEditExercise = (idx: number, ex: FitnessExercise) => {
+    if (editingIdx === idx) {
+      setEditingIdx(null);
+      return;
+    }
+    setEditingIdx(idx);
+    setEditTitle(ex.title);
+    setEditSets(ex.sets);
+    setEditPrescription(ex.prescription);
+    setEditKind(ex.kind);
+    setEditRestSec(ex.restSec);
+  };
+
+  const handleSaveEditExercise = async (idx: number) => {
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) {
+      showToast('请输入动作名称', 'err');
+      return;
+    }
+    const nextPlans = weeklyPlan.map((day) => {
+      if (day.dayIndex !== selectedDay) return day;
+      const nextExs = day.exercises.map((item, i) =>
+        i === idx
+          ? {
+              ...item,
+              title: cleanTitle,
+              sets: Math.max(1, Math.min(8, Number(editSets) || 3)),
+              prescription: editPrescription.trim() || `${editSets}组 × 10–12次`,
+              kind: editKind,
+              restSec: Number(editRestSec) || 90,
+              rirTip:
+                editKind === 'compound'
+                  ? 'RIR 1–3'
+                  : editKind === 'recovery'
+                    ? '轻松恢复'
+                    : 'RIR 1–2',
+            }
+          : item,
+      );
+      return { ...day, exercises: nextExs };
+    });
+    await persistWeeklyPlan(nextPlans);
+    setEditingIdx(null);
+    showToast(`已更改为：${cleanTitle}`);
+  };
+
+  const handleDeleteExercise = async (idx: number, title: string) => {
+    const nextPlans = weeklyPlan.map((day) => {
+      if (day.dayIndex !== selectedDay) return day;
+      return { ...day, exercises: day.exercises.filter((_, i) => i !== idx) };
+    });
+    await persistWeeklyPlan(nextPlans);
+    if (editingIdx === idx) setEditingIdx(null);
+    showToast(`已从今日课表移除：${title}`, 'info');
+  };
+
+  const handleMoveExercise = async (idx: number, dir: -1 | 1) => {
+    const nextPlans = weeklyPlan.map((day) => {
+      if (day.dayIndex !== selectedDay) return day;
+      const target = idx + dir;
+      if (target < 0 || target >= day.exercises.length) return day;
+      const arr = [...day.exercises];
+      const [moved] = arr.splice(idx, 1);
+      arr.splice(target, 0, moved);
+      return { ...day, exercises: arr };
+    });
+    await persistWeeklyPlan(nextPlans);
+    setEditingIdx(null);
+  };
+
+  const handleAddPlanExercise = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = addExTitle.trim();
+    if (!cleanTitle) return;
+    const defaultBodyPart =
+      selectedDay === 5
+        ? 'lower'
+        : selectedDay === 6
+          ? 'core'
+          : selectedDay === 4 || selectedDay === 7
+            ? 'stretch'
+            : 'upper';
+    const newItem: FitnessExercise = {
+      title: cleanTitle,
+      sets: Math.max(1, Math.min(8, Number(addExSets) || 3)),
+      prescription: addExPrescription.trim() || `${addExSets}组 × 10–12次`,
+      kind: addExKind,
+      restSec: Number(addExRestSec) || 90,
+      rirTip:
+        addExKind === 'compound'
+          ? 'RIR 1–3'
+          : addExKind === 'recovery'
+            ? '轻松恢复'
+            : 'RIR 1–2',
+      estMin: 12,
+      bodyPart: defaultBodyPart,
+    };
+    const nextPlans = weeklyPlan.map((day) =>
+      day.dayIndex === selectedDay
+        ? { ...day, exercises: [...day.exercises, newItem] }
+        : day,
+    );
+    await persistWeeklyPlan(nextPlans);
+    setAddExTitle('');
+    setShowAddExForm(false);
+    showToast(`已加入${activePlan.shortLabel}课表：${cleanTitle}`);
+  };
+
+  const handleResetDefaultPlan = async () => {
+    await db.kv.delete('custom-fitness-plan');
+    setEditingIdx(null);
+    setShowAddExForm(false);
+    showToast('已恢复默认 7 天健身课表', 'info');
+  };
+
   const activePlan =
-    WEEKLY_FITNESS_PLAN.find((p) => p.dayIndex === selectedDay) ?? WEEKLY_FITNESS_PLAN[0];
+    weeklyPlan.find((p) => p.dayIndex === selectedDay) ?? weeklyPlan[0];
 
   const planTitles = useMemo(
-    () => new Set(WEEKLY_FITNESS_PLAN.flatMap((d) => d.exercises.map((e) => e.title))),
-    [],
+    () => new Set(weeklyPlan.flatMap((d) => d.exercises.map((e) => e.title))),
+    [weeklyPlan],
   );
   const customTodayWorkouts = todayWorkouts.filter((w) => !planTitles.has(w.title));
 
@@ -914,7 +1062,7 @@ export const DisciplinePage: React.FC = () => {
           <section className="nb-box space-y-4 p-4 sm:p-5">
             {/* 7 格硬边星期切换器（手机一排 7 格齐平零挤框） */}
             <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-              {WEEKLY_FITNESS_PLAN.map((plan) => {
+              {weeklyPlan.map((plan) => {
                 const isSelected = plan.dayIndex === selectedDay;
                 const isTodayDay = plan.dayIndex === todayWeekday;
                 const isRest = plan.mode !== 'train';
@@ -922,7 +1070,11 @@ export const DisciplinePage: React.FC = () => {
                   <button
                     key={plan.dayIndex}
                     type="button"
-                    onClick={() => setSelectedDay(plan.dayIndex)}
+                    onClick={() => {
+                      setSelectedDay(plan.dayIndex);
+                      setEditingIdx(null);
+                      setShowAddExForm(false);
+                    }}
                     className="relative flex cursor-pointer flex-col items-center border-2 px-0.5 py-2 transition-all active:scale-95"
                     style={{
                       borderColor: isTodayDay ? '#ff2e2e' : 'var(--border-ink)',
@@ -967,7 +1119,7 @@ export const DisciplinePage: React.FC = () => {
                   {activePlan.subtitle}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className="font-mono-index border-2 px-2 py-1 text-[11px] font-black"
                   style={{ borderColor: 'var(--border-ink)', background: 'var(--surface-2)' }}
@@ -979,8 +1131,167 @@ export const DisciplinePage: React.FC = () => {
                     {activePlanDoneCount}/{activePlan.exercises.length}
                   </span>
                 )}
+                {activePlan.mode !== 'full_rest' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditPlanMode((v) => !v);
+                      setEditingIdx(null);
+                      setShowAddExForm(false);
+                    }}
+                    className="nb-btn px-2.5 py-1 text-[11.5px]"
+                    style={{
+                      background: editPlanMode ? '#ffe600' : 'var(--surface)',
+                      color: editPlanMode ? '#0a0a0a' : 'var(--text)',
+                    }}
+                  >
+                    <ArrowLeftRight size={12} strokeWidth={2.6} />
+                    {editPlanMode ? '完成编辑' : '换动作 / 编辑'}
+                  </button>
+                )}
               </div>
             </div>
+
+            {/* 编辑课表工具条：新增动作 + 恢复默认 */}
+            {editPlanMode && activePlan.mode !== 'full_rest' && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-2 p-2.5"
+                style={{ borderColor: 'var(--border-ink)', background: 'var(--surface-2)' }}
+              >
+                <span className="text-[11.5px] font-bold" style={{ color: 'var(--muted)' }}>
+                  可点击任意动作的「换」替换，或删除/调序，修改自动存本机。
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddExForm((v) => !v)}
+                    className="nb-btn bg-[#1a56ff] px-2.5 py-1 text-[11.5px] text-white"
+                  >
+                    <Plus size={12} strokeWidth={3} />
+                    {showAddExForm ? '收起新增' : '新增动作'}
+                  </button>
+                  {Boolean(customPlanRow?.value) && (
+                    <button
+                      type="button"
+                      onClick={handleResetDefaultPlan}
+                      className="nb-btn px-2.5 py-1 text-[11.5px]"
+                      style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                    >
+                      <RotateCcw size={11} />
+                      恢复默认
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 新增动作到当日课表表单 */}
+            {showAddExForm && activePlan.mode !== 'full_rest' && (
+              <form
+                onSubmit={handleAddPlanExercise}
+                className="nb-box-sm space-y-2.5 p-3.5"
+                style={{ background: 'var(--surface-2)' }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[12.5px] font-black">
+                    添加到「{activePlan.shortLabel}」课表
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddExForm(false)}
+                    className="cursor-pointer p-0.5"
+                    aria-label="关闭新增"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(EXERCISE_ALTERNATIVES[selectedDay] ?? []).map((alt) => (
+                    <button
+                      key={alt}
+                      type="button"
+                      onClick={() => setAddExTitle(alt)}
+                      className="cursor-pointer border-2 px-2 py-0.5 text-[11px] font-bold transition-colors"
+                      style={{
+                        borderColor: 'var(--border-ink)',
+                        background: addExTitle === alt ? '#ffe600' : 'var(--surface)',
+                        color: addExTitle === alt ? '#0a0a0a' : 'var(--text)',
+                      }}
+                    >
+                      + {alt}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                  <input
+                    type="text"
+                    value={addExTitle}
+                    onChange={(e) => setAddExTitle(e.target.value)}
+                    placeholder="动作名称（如：引体向上 / 单臂哑铃划船）"
+                    className="nb-input sm:col-span-5"
+                    required
+                  />
+                  <input
+                    type="text"
+                    value={addExPrescription}
+                    onChange={(e) => setAddExPrescription(e.target.value)}
+                    placeholder="组次（如 3组 × 8–12次）"
+                    className="nb-input font-mono-index sm:col-span-4"
+                  />
+                  <div className="flex gap-1.5 sm:col-span-3">
+                    <select
+                      value={addExSets}
+                      onChange={(e) => setAddExSets(Number(e.target.value))}
+                      className="nb-input font-mono-index !px-2"
+                      aria-label="组数"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map((n) => (
+                        <option key={n} value={n}>
+                          {n}组
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={addExRestSec}
+                      onChange={(e) => setAddExRestSec(Number(e.target.value))}
+                      className="nb-input font-mono-index !px-2"
+                      aria-label="组间休息"
+                    >
+                      {[30, 60, 75, 90, 120].map((s) => (
+                        <option key={s} value={s}>
+                          休{s}s
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex gap-1.5">
+                    {(['compound', 'isolation', 'core', 'recovery'] as ExerciseKind[]).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setAddExKind(k)}
+                        className="cursor-pointer border-2 px-2 py-0.5 text-[11px] font-black"
+                        style={{
+                          borderColor: 'var(--border-ink)',
+                          background: addExKind === k ? KIND_BADGE[k].bg : 'var(--surface)',
+                          color: addExKind === k ? KIND_BADGE[k].ink : 'var(--text)',
+                        }}
+                      >
+                        {KIND_BADGE[k].label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="submit"
+                    className="nb-btn bg-[#ffe600] px-4 py-1.5 text-[12px] text-black"
+                  >
+                    确认加入课表
+                  </button>
+                </div>
+              </form>
+            )}
 
             {activePlan.tip && (
               <div
@@ -994,73 +1305,259 @@ export const DisciplinePage: React.FC = () => {
             {/* 训练日 & 周四主动恢复日：逐动作卡片列表 */}
             {activePlan.mode !== 'full_rest' && (
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                {activePlan.exercises.length === 0 && (
+                  <div
+                    className="col-span-full border-2 border-dashed py-8 text-center text-[12.5px] font-bold"
+                    style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
+                  >
+                    当天课表暂时空了，点上方「新增动作」或「恢复默认」即可重新安排。
+                  </div>
+                )}
                 {activePlan.exercises.map((ex, idx) => {
                   const existing = todayWorkouts.find((w) => w.title === ex.title);
                   const checked = Boolean(existing?.done);
                   const draft = getDraft(ex);
                   const lastLog = lastLogByTitle[ex.title];
                   const kindStyle = KIND_BADGE[ex.kind];
+                  const isEditingThis = editingIdx === idx;
 
                   return (
                     <div
-                      key={ex.title}
+                      key={`${selectedDay}-${idx}-${ex.title}`}
                       className="nb-box-sm flex flex-col justify-between gap-3 p-3.5 sm:p-4"
                       style={{
-                        background: checked ? '#0a0a0a' : 'var(--surface)',
-                        color: checked ? '#ffffff' : 'var(--text)',
+                        background: checked && !isEditingThis ? '#0a0a0a' : 'var(--surface)',
+                        color: checked && !isEditingThis ? '#ffffff' : 'var(--text)',
                       }}
                     >
-                      {/* 动作标题与组次处方 */}
+                      {/* 动作标题与快速「换 / 改 / 删 / 调序」操作 */}
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
                             <span
                               className="font-mono-index inline-flex h-6 w-6 shrink-0 items-center justify-center border-2 text-[11px] font-black"
                               style={{
-                                borderColor: checked ? '#ffe600' : 'var(--border-ink)',
-                                background: checked ? '#ffe600' : 'var(--surface-2)',
+                                borderColor: checked && !isEditingThis ? '#ffe600' : 'var(--border-ink)',
+                                background: checked && !isEditingThis ? '#ffe600' : 'var(--surface-2)',
                                 color: '#0a0a0a',
                               }}
                             >
                               {String(idx + 1).padStart(2, '0')}
                             </span>
-                            <span className="text-[15px] font-black leading-snug">{ex.title}</span>
-                          </div>
-                          <span
-                            className="shrink-0 border-2 border-black px-1.5 py-0.5 text-[10px] font-black"
-                            style={{ background: kindStyle.bg, color: kindStyle.ink }}
-                          >
-                            {kindStyle.label}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] font-bold">
-                          <span style={{ color: checked ? '#ffe600' : '#1a56ff' }}>
-                            {ex.prescription}
-                          </span>
-                          <span style={{ color: checked ? 'rgba(255,255,255,0.68)' : 'var(--muted)' }}>
-                            {ex.rirTip}
-                          </span>
-                          {ex.kind !== 'recovery' && (
-                            <span style={{ color: checked ? 'rgba(255,255,255,0.68)' : 'var(--muted)' }}>
-                              休 {ex.restSec}s
+                            <span className="truncate text-[15px] font-black leading-snug">
+                              {ex.title}
                             </span>
-                          )}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <span
+                              className="border-2 border-black px-1.5 py-0.5 text-[10px] font-black"
+                              style={{ background: kindStyle.bg, color: kindStyle.ink }}
+                            >
+                              {kindStyle.label}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openEditExercise(idx, ex)}
+                              title="替换或修改这个动作"
+                              className="inline-flex h-6 cursor-pointer items-center gap-0.5 border-2 px-1.5 text-[10.5px] font-black transition-colors"
+                              style={{
+                                borderColor: checked && !isEditingThis ? '#ffffff' : 'var(--border-ink)',
+                                background: isEditingThis
+                                  ? '#ffe600'
+                                  : checked && !isEditingThis
+                                    ? '#1d1d1d'
+                                    : 'var(--surface-2)',
+                                color: isEditingThis
+                                  ? '#0a0a0a'
+                                  : checked && !isEditingThis
+                                    ? '#ffffff'
+                                    : 'var(--text)',
+                              }}
+                            >
+                              <ArrowLeftRight size={10} strokeWidth={2.6} />
+                              换
+                            </button>
+                            {editPlanMode && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveExercise(idx, -1)}
+                                  disabled={idx === 0}
+                                  aria-label="上移"
+                                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center border-2 border-[var(--border-ink)] bg-[var(--surface-2)] text-[var(--text)] disabled:opacity-30"
+                                >
+                                  <ArrowUp size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMoveExercise(idx, 1)}
+                                  disabled={idx === activePlan.exercises.length - 1}
+                                  aria-label="下移"
+                                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center border-2 border-[var(--border-ink)] bg-[var(--surface-2)] text-[var(--text)] disabled:opacity-30"
+                                >
+                                  <ArrowDown size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteExercise(idx, ex.title)}
+                                  aria-label={`移除 ${ex.title}`}
+                                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center border-2 border-black bg-[#ff2e2e] text-white"
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
 
-                        {lastLog && (
+                        {/* 原位展开：同肌群一键快换 + 改名/组次/休息 + 删除该动作 */}
+                        {isEditingThis && (
                           <div
-                            className="font-mono-index text-[10.5px] font-semibold"
-                            style={{ color: checked ? 'rgba(255,230,0,0.85)' : 'var(--muted)' }}
+                            className="mt-2 space-y-2.5 border-2 p-3 text-[var(--text)]"
+                            style={{ borderColor: 'var(--border-ink)', background: 'var(--surface-2)' }}
                           >
-                            上次记录：{lastLog.weightKg || '—'} · 次数 {lastLog.repsText || '—'} · RIR{' '}
-                            {lastLog.rir || '—'}
+                            <div className="text-[11px] font-black" style={{ color: 'var(--muted)' }}>
+                              点下方同类动作一键替换，或直接手打修改：
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(EXERCISE_ALTERNATIVES[selectedDay] ?? []).map((alt) => (
+                                <button
+                                  key={alt}
+                                  type="button"
+                                  onClick={() => setEditTitle(alt)}
+                                  className="cursor-pointer border-2 px-2 py-0.5 text-[11px] font-bold"
+                                  style={{
+                                    borderColor: 'var(--border-ink)',
+                                    background: editTitle === alt ? '#ffe600' : 'var(--surface)',
+                                    color: editTitle === alt ? '#0a0a0a' : 'var(--text)',
+                                  }}
+                                >
+                                  {alt}
+                                </button>
+                              ))}
+                            </div>
+                            <input
+                              type="text"
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              placeholder="自定义动作名称"
+                              className="nb-input !py-1.5 !text-[12.5px]"
+                            />
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <input
+                                type="text"
+                                value={editPrescription}
+                                onChange={(e) => setEditPrescription(e.target.value)}
+                                placeholder="3组 × 8–12次"
+                                className="nb-input font-mono-index col-span-2 !px-2 !py-1.5 !text-[11.5px]"
+                              />
+                              <select
+                                value={editSets}
+                                onChange={(e) => setEditSets(Number(e.target.value))}
+                                className="nb-input font-mono-index !px-1.5 !py-1.5 !text-[11.5px]"
+                                aria-label="目标组数"
+                              >
+                                {[1, 2, 3, 4, 5, 6].map((n) => (
+                                  <option key={n} value={n}>
+                                    {n}组
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex gap-1">
+                                {(['compound', 'isolation', 'core', 'recovery'] as ExerciseKind[]).map(
+                                  (k) => (
+                                    <button
+                                      key={k}
+                                      type="button"
+                                      onClick={() => setEditKind(k)}
+                                      className="cursor-pointer border-2 px-1.5 py-0.5 text-[10.5px] font-black"
+                                      style={{
+                                        borderColor: 'var(--border-ink)',
+                                        background: editKind === k ? KIND_BADGE[k].bg : 'var(--surface)',
+                                        color: editKind === k ? KIND_BADGE[k].ink : 'var(--text)',
+                                      }}
+                                    >
+                                      {KIND_BADGE[k].label}
+                                    </button>
+                                  ),
+                                )}
+                              </div>
+                              <select
+                                value={editRestSec}
+                                onChange={(e) => setEditRestSec(Number(e.target.value))}
+                                className="nb-input font-mono-index !w-auto !px-2 !py-1 !text-[11px]"
+                                aria-label="组间休息"
+                              >
+                                {[30, 60, 75, 90, 120].map((s) => (
+                                  <option key={s} value={s}>
+                                    休 {s}s
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex items-center gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditExercise(idx)}
+                                className="nb-btn flex-1 bg-[#ffe600] py-1.5 text-[11.5px] text-black"
+                              >
+                                保存替换
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteExercise(idx, ex.title)}
+                                className="nb-btn bg-[#ff2e2e] px-2.5 py-1.5 text-[11.5px] text-white"
+                              >
+                                不练删除
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingIdx(null)}
+                                className="nb-btn px-2.5 py-1.5 text-[11.5px]"
+                                style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                              >
+                                取消
+                              </button>
+                            </div>
                           </div>
+                        )}
+
+                        {!isEditingThis && (
+                          <>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] font-bold">
+                              <span style={{ color: checked ? '#ffe600' : '#1a56ff' }}>
+                                {ex.prescription}
+                              </span>
+                              <span style={{ color: checked ? 'rgba(255,255,255,0.68)' : 'var(--muted)' }}>
+                                {ex.rirTip}
+                              </span>
+                              {ex.kind !== 'recovery' && (
+                                <span style={{ color: checked ? 'rgba(255,255,255,0.68)' : 'var(--muted)' }}>
+                                  休 {ex.restSec}s
+                                </span>
+                              )}
+                            </div>
+
+                            {lastLog && (
+                              <div
+                                className="font-mono-index text-[10.5px] font-semibold"
+                                style={{ color: checked ? 'rgba(255,230,0,0.85)' : 'var(--muted)' }}
+                              >
+                                上次记录：{lastLog.weightKg || '—'} · 次数 {lastLog.repsText || '—'} · RIR{' '}
+                                {lastLog.rir || '—'}
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
 
-                      {/* 逐组点击打卡按钮 */}
-                      {ex.sets > 1 && (
+                      {!isEditingThis && (
+                        <>
+                          {/* 逐组点击打卡按钮 */}
+                          {ex.sets > 1 && (
                         <div className="flex items-center gap-1.5">
                           <span
                             className="text-[11px] font-bold"
@@ -1135,33 +1632,35 @@ export const DisciplinePage: React.FC = () => {
                         </div>
                       )}
 
-                      {/* 底部操作条：完成打卡 + 一键启动该动作建议休息倒计时 */}
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => toggleExerciseDone(ex)}
-                          className="nb-btn flex-1 py-2 font-mono-index text-[12px]"
-                          style={{
-                            background: checked ? '#ffe600' : '#1a56ff',
-                            color: checked ? '#0a0a0a' : '#ffffff',
-                          }}
-                        >
-                          <Check size={14} strokeWidth={3} />
-                          {checked ? '已完成打卡' : '完成该动作'}
-                        </button>
-                        {ex.kind !== 'recovery' && (
-                          <button
-                            type="button"
-                            onClick={() => startRestTimer(ex.restSec)}
-                            className="nb-btn shrink-0 px-3 py-2 font-mono-index text-[11.5px]"
-                            style={{ background: 'var(--surface)', color: 'var(--text)' }}
-                            title={`开始 ${ex.restSec} 秒组间休息倒计时`}
-                          >
-                            <Timer size={13} strokeWidth={2.5} />
-                            休 {ex.restSec}s
-                          </button>
-                        )}
-                      </div>
+                          {/* 底部操作条：完成打卡 + 一键启动该动作建议休息倒计时 */}
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleExerciseDone(ex)}
+                              className="nb-btn flex-1 py-2 font-mono-index text-[12px]"
+                              style={{
+                                background: checked ? '#ffe600' : '#1a56ff',
+                                color: checked ? '#0a0a0a' : '#ffffff',
+                              }}
+                            >
+                              <Check size={14} strokeWidth={3} />
+                              {checked ? '已完成打卡' : '完成该动作'}
+                            </button>
+                            {ex.kind !== 'recovery' && (
+                              <button
+                                type="button"
+                                onClick={() => startRestTimer(ex.restSec)}
+                                className="nb-btn shrink-0 px-3 py-2 font-mono-index text-[11.5px]"
+                                style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                                title={`开始 ${ex.restSec} 秒组间休息倒计时`}
+                              >
+                                <Timer size={13} strokeWidth={2.5} />
+                                休 {ex.restSec}s
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
                   );
                 })}

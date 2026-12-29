@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Roseonly💐</string>
+    <string name="title_activity_main">Roseonly💐</string>
+    <string name="package_name">com.roseonly.lifeos</string>
+    <string name="custom_url_scheme">com.roseonly.lifeos</string>
+</resources>
