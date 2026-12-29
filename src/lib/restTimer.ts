@@ -1,10 +1,39 @@
-import { Capacitor } from '@capacitor/core';
-import { LocalNotifications } from '@capacitor/local-notifications';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { showToast } from './toast';
 
 const STORAGE_KEY = 'roseonly-rest-timer-v1';
-const NOTIF_ID = 202601;
-const CHANNEL_ID = 'roseonly-rest-timer';
+
+interface NativeRestTimerStartResult {
+  alarmScheduled: boolean;
+  foregroundRunning: boolean;
+  notificationsEnabled: boolean;
+  exactAlarmAllowed: boolean;
+}
+
+interface NativeRestTimerStateResult {
+  status: 'idle' | 'running' | 'fired' | 'cancelled';
+  activeEndAt: number;
+  activeTotalSec: number;
+  activeLabel: string;
+  firedEndAt: number;
+  pendingRoute: string;
+  notificationsEnabled: boolean;
+  exactAlarmAllowed: boolean;
+}
+
+interface NativeRestTimerPlugin {
+  start(options: { totalSec: number; endAt: number; label: string }): Promise<NativeRestTimerStartResult>;
+  cancel(): Promise<{ ok: boolean }>;
+  finishFromFrontend(options: { endAt: number }): Promise<{ ok: boolean }>;
+  getState(): Promise<NativeRestTimerStateResult>;
+  checkStatus(): Promise<{ notificationsEnabled: boolean; exactAlarmAllowed: boolean }>;
+  requestNotificationPermission(): Promise<{ granted: boolean }>;
+  openNotificationSettings(): Promise<{ opened: boolean }>;
+  openExactAlarmSettings(): Promise<{ opened: boolean }>;
+}
+
+const NativeRestTimer = registerPlugin<NativeRestTimerPlugin>('RestTimer');
 
 export interface RestTimerState {
   totalSec: number;
@@ -23,11 +52,17 @@ export interface RestTimerSnapshot extends RestTimerState {
   percent: number;
 }
 
+export interface RestAlertStatus {
+  isNative: boolean;
+  notificationsEnabled: boolean;
+  exactAlarmAllowed: boolean;
+}
+
 type Listener = (snap: RestTimerSnapshot) => void;
 
 const listeners = new Set<Listener>();
 let tickInterval: number | null = null;
-let channelReady = false;
+let finishingGuardEndAt: number | null = null;
 let state: RestTimerState = loadState();
 
 function loadState(): RestTimerState {
@@ -40,7 +75,7 @@ function loadState(): RestTimerState {
       const endAt = typeof parsed.endAt === 'number' ? parsed.endAt : null;
       const pausedLeftSec = Math.max(0, Number(parsed.pausedLeftSec) || 0);
       const label = typeof parsed.label === 'string' && parsed.label ? parsed.label : '组间休息';
-      // 如果存储时正在运行但早已过期，清理为已结束状态
+      // 如果存储时正在运行但早已过期，清理为已结束状态（防止二次冷启动滞后补弹假消息）
       if (running && endAt && endAt <= Date.now()) {
         return { totalSec, endAt: null, pausedLeftSec: 0, running: false, label };
       }
@@ -78,7 +113,7 @@ function emit() {
   listeners.forEach((fn) => fn(snap));
 }
 
-/** 用 Web Audio API 合成清脆的健身房结束提示音（无需外部音频文件，纯离线可用） */
+/** 用 Web Audio API 合成清脆的健身房结束提示音（纯离线可用） */
 function playFinishChime() {
   try {
     const AudioCtx =
@@ -109,42 +144,40 @@ function playFinishChime() {
   }
 }
 
-/** 取消安卓原生后台定时通知 */
-async function cancelNativeSchedule() {
-  if (!Capacitor.isNativePlatform()) return;
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: NOTIF_ID }] });
-  } catch {
-    // 忽略取消异常
+/** 查询当前系统通知与精确闹钟权限状态 */
+export async function getRestAlertStatus(): Promise<RestAlertStatus> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await NativeRestTimer.checkStatus();
+      return {
+        isNative: true,
+        notificationsEnabled: Boolean(res.notificationsEnabled),
+        exactAlarmAllowed: Boolean(res.exactAlarmAllowed),
+      };
+    } catch {
+      return { isNative: true, notificationsEnabled: false, exactAlarmAllowed: false };
+    }
   }
+
+  const webGranted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  return {
+    isNative: false,
+    notificationsEnabled: webGranted,
+    exactAlarmAllowed: false,
+  };
 }
 
-/** 确保安卓高优先级原生通知通道已建立并获得通知权限 */
+/** 申请系统通知权限（安卓原生优先走 RestTimerPlugin） */
 export async function ensureRestNotificationPermission(): Promise<'granted' | 'denied' | 'web'> {
   if (Capacitor.isNativePlatform()) {
     try {
-      if (!channelReady) {
-        await LocalNotifications.createChannel({
-          id: CHANNEL_ID,
-          name: '健身组间倒计时提醒',
-          description: '组间休息结束时的响铃与震动横幅提醒',
-          importance: 5,
-          visibility: 1,
-          vibration: true,
-          lights: true,
-        });
-        channelReady = true;
-      }
-      const perm = await LocalNotifications.checkPermissions();
-      if (perm.display === 'granted') return 'granted';
-      const req = await LocalNotifications.requestPermissions();
-      return req.display === 'granted' ? 'granted' : 'denied';
+      const res = await NativeRestTimer.requestNotificationPermission();
+      return res.granted ? 'granted' : 'denied';
     } catch {
       return 'denied';
     }
   }
 
-  // 网页版 PWA 通知权限申请
   if (typeof Notification !== 'undefined') {
     if (Notification.permission === 'granted') return 'granted';
     if (Notification.permission === 'default') {
@@ -160,50 +193,29 @@ export async function ensureRestNotificationPermission(): Promise<'granted' | 'd
   return 'web';
 }
 
-/** 在安卓系统底层注册精确到秒的后台本地通知（切去微信/锁屏/划掉后台依然准点弹窗+响铃+震动） */
-async function scheduleNativeNotification(endAt: number, totalSec: number, label: string) {
-  if (!Capacitor.isNativePlatform()) return;
-  const status = await ensureRestNotificationPermission();
-  if (status !== 'granted') return;
+/** 一键打开手机系统里 Roseonly💐 的通知与悬浮横幅设置页（仅安卓原生有效） */
+export async function openRestNotificationSettings(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
   try {
-    await cancelNativeSchedule();
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: NOTIF_ID,
-          title: '⏱️ 组间休息结束 · 上重量！',
-          body: `${label}（${totalSec}秒）已到，准备开始下一组`,
-          channelId: CHANNEL_ID,
-          schedule: {
-            at: new Date(endAt),
-            allowWhileIdle: true,
-          },
-          autoCancel: true,
-        },
-      ],
-    });
+    await NativeRestTimer.openNotificationSettings();
+    return true;
   } catch {
-    // 若系统限制精确闹钟，降级为普通后台通知
-    try {
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: NOTIF_ID,
-            title: '⏱️ 组间休息结束 · 上重量！',
-            body: `${label}（${totalSec}秒）已到，准备开始下一组`,
-            channelId: CHANNEL_ID,
-            schedule: { at: new Date(endAt) },
-            autoCancel: true,
-          },
-        ],
-      });
-    } catch {
-      // 忽略
-    }
+    return false;
   }
 }
 
-/** 网页端到点发系统通知（前台/后台标签页均可弹出） */
+/** 一键打开手机系统里精确闹钟授权页（Android 12+） */
+export async function openRestExactAlarmSettings(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    await NativeRestTimer.openExactAlarmSettings();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 网页端到点发系统通知（纯浏览器模式备用） */
 function fireWebNotification(totalSec: number, label: string) {
   if (Capacitor.isNativePlatform()) return;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
@@ -240,9 +252,8 @@ function fireWebNotification(totalSec: number, label: string) {
   }
 }
 
-function handleTimerFinished() {
-  const finishedTotal = state.totalSec;
-  const finishedLabel = state.label;
+/** 静默归零（用于原生后台已响铃或用户在状态栏点取消后的状态同步，不重复响铃） */
+function resetStateSilently() {
   stopTickLoop();
   state = {
     ...state,
@@ -252,9 +263,40 @@ function handleTimerFinished() {
   };
   saveState();
   emit();
+}
 
-  // 若用户正在 App 前台，主动取消原生后台定时通知，改为前台响铃 + 震动 + 弹窗，避免重复打扰
-  cancelNativeSchedule().catch(() => undefined);
+/** 前台实时倒数归零触发（仅在 App 处于前台可见时播放提示音并通知原生停止后台服务） */
+async function handleFrontendTimerFinished() {
+  const finishedEndAt = state.endAt;
+  const finishedTotal = state.totalSec;
+  const finishedLabel = state.label;
+
+  if (finishedEndAt && finishingGuardEndAt === finishedEndAt) {
+    return;
+  }
+  finishingGuardEndAt = finishedEndAt;
+
+  // 若在安卓原生端，先确认后台原生闹钟是否早已响过（例如锁屏刚回来）
+  if (Capacitor.isNativePlatform() && finishedEndAt) {
+    try {
+      const native = await NativeRestTimer.getState();
+      if (native.status === 'cancelled') {
+        resetStateSilently();
+        return;
+      }
+      if (native.status === 'fired' && Math.abs(native.firedEndAt - finishedEndAt) <= 2000) {
+        // 原生真闹钟已在后台准点响铃弹窗，回到前台只需静默归零，绝不滞后重响
+        resetStateSilently();
+        return;
+      }
+      // 尚未响过：标记由前台完成，立刻撤销后台闹钟与状态栏常驻服务，防重复响两遍
+      await NativeRestTimer.finishFromFrontend({ endAt: finishedEndAt });
+    } catch {
+      // 忽略原生查询异常
+    }
+  }
+
+  resetStateSilently();
 
   try {
     navigator.vibrate?.([180, 80, 180, 80, 240]);
@@ -266,6 +308,54 @@ function handleTimerFinished() {
   showToast(`⏱️ ${finishedLabel}（${finishedTotal}s）结束，开始下一组！`);
 }
 
+/** 与 Android 原生状态对齐（响应状态栏点「取消」、后台已响铃、点击通知跳训练页、冷启动续接） */
+export async function syncWithNativeRestTimer(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const native = await NativeRestTimer.getState();
+
+    if (native.pendingRoute && native.pendingRoute.startsWith('#/')) {
+      window.location.hash = native.pendingRoute;
+    }
+
+    if (native.status === 'running' && native.activeEndAt > Date.now()) {
+      // 若原生仍在倒数（例如划掉重开 App），直接无缝续接前端倒计时显示
+      if (!state.running || state.endAt !== native.activeEndAt) {
+        state = {
+          totalSec: Math.max(5, native.activeTotalSec || 60),
+          endAt: native.activeEndAt,
+          pausedLeftSec: Math.max(0, Math.ceil((native.activeEndAt - Date.now()) / 1000)),
+          running: true,
+          label: native.activeLabel || '组间休息',
+        };
+        saveState();
+        startTickLoop();
+        emit();
+      }
+      return;
+    }
+
+    if (native.status === 'cancelled' && state.running) {
+      resetStateSilently();
+      showToast('已在手机状态栏取消本次倒计时', 'info');
+      return;
+    }
+
+    if (native.status === 'fired' && state.running) {
+      // 后台已准点触发，直接静默同步归零，绝不补发滞后消息
+      resetStateSilently();
+      return;
+    }
+
+    // 兜底：若状态过期但原生还没清，立刻校时
+    if (state.running && state.endAt && state.endAt <= Date.now()) {
+      resetStateSilently();
+    }
+  } catch {
+    // 忽略同步异常
+  }
+}
+
 function checkTick() {
   if (!state.running || !state.endAt) {
     stopTickLoop();
@@ -273,7 +363,11 @@ function checkTick() {
   }
   const remainMs = state.endAt - Date.now();
   if (remainMs <= 0) {
-    handleTimerFinished();
+    // 只有在当前页面处于前台可见时，才由前端触发响铃；后台交给 Android 原生服务与真闹钟
+    if (Capacitor.isNativePlatform() && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
+    void handleFrontendTimerFinished();
     return;
   }
   emit();
@@ -291,31 +385,45 @@ function stopTickLoop() {
   }
 }
 
-// 手机从锁屏或切换其他 App 回到前台时，立刻按绝对时间戳校准剩余秒数
+// 手机从锁屏或切换其他 App 回到前台时，优先与 Android 原生服务对齐状态再校时
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.running) {
-      checkTick();
+    if (document.visibilityState === 'visible') {
+      if (Capacitor.isNativePlatform()) {
+        syncWithNativeRestTimer().finally(() => {
+          if (state.running) checkTick();
+        });
+      } else if (state.running) {
+        checkTick();
+      }
     }
   });
 }
 
-// 安卓点击后台通知栏横幅时，自动精准跳回健身训练页
+// 监听 Capacitor 原生前后台切换与冷启动同步
 if (Capacitor.isNativePlatform()) {
-  LocalNotifications.addListener('localNotificationActionPerformed', () => {
-    window.location.hash = '#/discipline?tab=workout';
+  CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (isActive) {
+      syncWithNativeRestTimer().finally(() => {
+        if (state.running) checkTick();
+      });
+    }
   }).catch(() => undefined);
+
+  // 冷启动立刻拉取原生倒计时与跳转路由
+  syncWithNativeRestTimer().catch(() => undefined);
 }
 
-// 冷启动若仍有未过期的运行中倒计时，自动续跑
+// 若网页/本地缓存仍有未过期的倒计时，自动续跑
 if (state.running && state.endAt && state.endAt > Date.now()) {
   startTickLoop();
 }
 
-/** 启动全新组间休息倒计时（跨页持久 + 安卓原生后台定时通知） */
+/** 启动全新组间休息倒计时（状态栏实时走秒 + 系统真闹钟穿透划后台/锁屏） */
 export async function startRestTimer(sec: number, label = '组间休息') {
   const cleanSec = Math.max(5, Math.round(sec));
   const endAt = Date.now() + cleanSec * 1000;
+  finishingGuardEndAt = null;
   state = {
     totalSec: cleanSec,
     endAt,
@@ -328,15 +436,26 @@ export async function startRestTimer(sec: number, label = '组间休息') {
   emit();
 
   if (Capacitor.isNativePlatform()) {
-    await scheduleNativeNotification(endAt, cleanSec, label);
-    showToast(`已开启 ${cleanSec}s 倒计时（切后台/锁屏也会提醒）`, 'info');
+    const perm = await ensureRestNotificationPermission();
+    try {
+      const res = await NativeRestTimer.start({ totalSec: cleanSec, endAt, label });
+      if (perm !== 'granted' || !res.notificationsEnabled) {
+        showToast('请点「通知设置」开启通知权限，锁屏/后台才能弹窗', 'err');
+      } else if (!res.exactAlarmAllowed) {
+        showToast(`已开启 ${cleanSec}s 状态栏倒数（建议授权精确闹钟防延迟）`, 'info');
+      } else {
+        showToast(`已开启 ${cleanSec}s 倒计时 · 状态栏实时走秒，锁屏/划后台也会准点响`, 'info');
+      }
+    } catch {
+      showToast(`已开启 ${cleanSec}s 倒计时`, 'info');
+    }
   } else {
     ensureRestNotificationPermission().catch(() => undefined);
-    showToast(`已开启 ${cleanSec}s 组间倒计时（切换页面继续计时）`, 'info');
+    showToast(`已开启 ${cleanSec}s 倒计时（切页继续计时；关闭后台实时倒数需用安卓 APK）`, 'info');
   }
 }
 
-/** 暂停倒计时并撤销后台通知 */
+/** 暂停倒计时并撤销原生状态栏与真闹钟 */
 export async function pauseRestTimer() {
   if (!state.running) return;
   const left = computeLeftSec(state);
@@ -348,14 +467,17 @@ export async function pauseRestTimer() {
     pausedLeftSec: left,
   };
   saveState();
-  await cancelNativeSchedule();
+  if (Capacitor.isNativePlatform()) {
+    await NativeRestTimer.cancel().catch(() => undefined);
+  }
   emit();
 }
 
-/** 恢复已暂停的倒计时并重新预约后台通知 */
+/** 恢复已暂停的倒计时并重新挂起原生状态栏倒数与系统真闹钟 */
 export async function resumeRestTimer() {
   if (state.running || state.pausedLeftSec <= 0) return;
   const endAt = Date.now() + state.pausedLeftSec * 1000;
+  finishingGuardEndAt = null;
   state = {
     ...state,
     running: true,
@@ -364,10 +486,16 @@ export async function resumeRestTimer() {
   saveState();
   startTickLoop();
   emit();
-  await scheduleNativeNotification(endAt, state.totalSec, state.label);
+  if (Capacitor.isNativePlatform()) {
+    await NativeRestTimer.start({
+      totalSec: state.totalSec,
+      endAt,
+      label: state.label,
+    }).catch(() => undefined);
+  }
 }
 
-/** 重置清零并取消后台通知 */
+/** 重置清零并彻底关闭状态栏通知与系统真闹钟 */
 export async function resetRestTimer() {
   stopTickLoop();
   state = {
@@ -377,7 +505,9 @@ export async function resetRestTimer() {
     pausedLeftSec: 0,
   };
   saveState();
-  await cancelNativeSchedule();
+  if (Capacitor.isNativePlatform()) {
+    await NativeRestTimer.cancel().catch(() => undefined);
+  }
   emit();
 }
 

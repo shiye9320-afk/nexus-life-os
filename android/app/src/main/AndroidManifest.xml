@@ -34,6 +34,22 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- 健身组间实时倒计时前台服务（状态栏与锁屏原生走秒） -->
+        <service
+            android:name=".RestTimerService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="fitness_rest_timer" />
+        </service>
+
+        <!-- 系统级真闹钟广播接收器（划后台/锁屏依然准点响铃震动） -->
+        <receiver
+            android:name=".RestAlarmReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->
@@ -45,4 +61,6 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 </manifest>

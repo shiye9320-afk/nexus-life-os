@@ -25,12 +25,16 @@ import {
 import {
   ensureRestNotificationPermission,
   formatRestClock,
+  getRestAlertStatus,
   getRestTimerSnapshot,
+  openRestExactAlarmSettings,
+  openRestNotificationSettings,
   pauseRestTimer,
   resetRestTimer,
   resumeRestTimer,
   startRestTimer,
   subscribeRestTimer,
+  type RestAlertStatus,
   type RestTimerSnapshot,
 } from '../lib/restTimer';
 import {
@@ -151,19 +155,67 @@ export const DisciplinePage: React.FC = () => {
   const [customWorkTitle, setCustomWorkTitle] = useState('');
   const [customWorkMin, setCustomWorkMin] = useState('20');
 
-  // 全局持久化组间倒计时（基于绝对时间戳，切页/锁屏/切后台不中断并由系统原生提醒）
+  // 全局持久化组间倒计时（状态栏实时走秒 + 系统真闹钟穿透切后台/锁屏/划卡片）
   const [restSnap, setRestSnap] = useState<RestTimerSnapshot>(() => getRestTimerSnapshot());
+  const [alertStatus, setAlertStatus] = useState<RestAlertStatus>({
+    isNative: false,
+    notificationsEnabled: false,
+    exactAlarmAllowed: false,
+  });
 
   useEffect(() => subscribeRestTimer((snap) => setRestSnap(snap)), []);
 
+  useEffect(() => {
+    const refreshStatus = () => {
+      getRestAlertStatus()
+        .then((s) => setAlertStatus(s))
+        .catch(() => undefined);
+    };
+    refreshStatus();
+    document.addEventListener('visibilitychange', refreshStatus);
+    return () => document.removeEventListener('visibilitychange', refreshStatus);
+  }, []);
+
   const handleEnableBgAlert = async () => {
+    const current = await getRestAlertStatus();
+    setAlertStatus(current);
+
+    if (current.isNative) {
+      if (!current.notificationsEnabled) {
+        const perm = await ensureRestNotificationPermission();
+        const after = await getRestAlertStatus();
+        setAlertStatus(after);
+        if (perm === 'granted' && after.notificationsEnabled) {
+          showToast('状态栏实时倒数 + 锁屏响铃已开启 ✓');
+          return;
+        }
+        // 已被系统拒绝过：直接跳转本 App 通知权限设置页（vivo/小米一步勾选锁屏与悬浮通知）
+        showToast('正在打开系统通知设置，请开启「允许通知」「锁屏通知」「悬浮通知」', 'info');
+        await openRestNotificationSettings();
+        return;
+      }
+
+      if (!current.exactAlarmAllowed) {
+        showToast('请开启「闹钟和提醒」权限，确保锁屏/划后台 0 延迟准点响铃', 'info');
+        await openRestExactAlarmSettings();
+        return;
+      }
+
+      // 均已开启：再点一次直接打开系统通知详情，方便调整横幅与锁屏样式
+      showToast('已就绪 ✓ 如需确认悬浮/锁屏通知开关，已为你打开系统设置', 'info');
+      await openRestNotificationSettings();
+      return;
+    }
+
     const status = await ensureRestNotificationPermission();
+    const after = await getRestAlertStatus();
+    setAlertStatus(after);
     if (status === 'granted') {
-      showToast('后台与锁屏通知提醒已开启 ✓');
+      showToast('网页通知已开启 ✓（关闭浏览器实时倒数需用安卓 APK）');
     } else if (status === 'denied') {
-      showToast('请在手机系统设置中允许 Roseonly💐 发送通知', 'err');
+      showToast('浏览器通知被拦截；切后台/关闭后实时提醒请安装安卓 APK', 'err');
     } else {
-      showToast('当前浏览器不支持系统通知，请使用安卓 APK 体验后台提醒', 'info');
+      showToast('纯网页关闭后无法后台唤醒，请安装 Roseonly💐 安卓 APK 体验状态栏实时倒数', 'info');
     }
   };
 
@@ -970,11 +1022,30 @@ export const DisciplinePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleEnableBgAlert}
-                  className="inline-flex cursor-pointer items-center gap-1 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] px-2 py-0.5 text-[10.5px] font-black transition-colors hover:bg-[#ffe600] hover:text-black"
-                  title="点击检查或开启后台与锁屏提醒权限"
+                  className="inline-flex cursor-pointer items-center gap-1 border-2 border-[var(--border-ink)] px-2 py-0.5 text-[10.5px] font-black transition-colors"
+                  style={{
+                    background:
+                      alertStatus.isNative && !alertStatus.notificationsEnabled
+                        ? '#ff2e2e'
+                        : alertStatus.isNative && alertStatus.notificationsEnabled
+                          ? '#ffe600'
+                          : 'var(--surface-2)',
+                    color: alertStatus.isNative
+                      ? !alertStatus.notificationsEnabled
+                        ? '#ffffff'
+                        : '#0a0a0a'
+                      : 'var(--text)',
+                  }}
+                  title="点击检查或一键打开手机通知与悬浮提醒设置"
                 >
                   <Bell size={11} strokeWidth={2.6} />
-                  后台提醒
+                  {alertStatus.isNative
+                    ? !alertStatus.notificationsEnabled
+                      ? '开启通知'
+                      : !alertStatus.exactAlarmAllowed
+                        ? '开启真闹钟'
+                        : '通知设置 ✓'
+                    : '后台提醒'}
                 </button>
               </div>
 
@@ -988,7 +1059,7 @@ export const DisciplinePage: React.FC = () => {
                   </span>
                   {restSnap.leftSec > 0 && (
                     <span className="mt-1 block truncate text-[10.5px] font-bold text-white/70">
-                      {restSnap.label} · 切页或锁屏不中断
+                      {restSnap.label} · {alertStatus.isNative ? '状态栏实时走秒 · 划后台也响' : '切页继续计时'}
                     </span>
                   )}
                 </div>
