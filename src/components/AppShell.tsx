@@ -2,10 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Sun,
-  CalendarDays,
-  Droplets,
-  Sparkles,
-  User,
   Moon,
   Grid3X3,
   Command,
@@ -14,13 +10,14 @@ import { applyTheme, getSavedThemePreference, resolveTheme, subscribeTheme } fro
 import type { ResolvedTheme, ThemePreference } from '../types/models';
 import { showToast } from '../lib/toast';
 import { CommandSheet } from './CommandSheet';
+import { NavColorIcon, type NavIconId } from './NavColorIcon';
 
-const NAV_ITEMS = [
-  { to: '/', label: '今日', en: 'TODAY', Icon: Sun },
-  { to: '/plan', label: '计划', en: 'PLAN', Icon: CalendarDays },
-  { to: '/discipline', label: '自律', en: 'HABIT', Icon: Droplets },
-  { to: '/growth', label: '复盘', en: 'REVIEW', Icon: Sparkles },
-  { to: '/me', label: '我的', en: 'SELF', Icon: User },
+const NAV_ITEMS: Array<{ to: string; id: NavIconId; label: string; en: string }> = [
+  { to: '/', id: 'today', label: '今日', en: 'TODAY' },
+  { to: '/plan', id: 'plan', label: '计划', en: 'PLAN' },
+  { to: '/discipline', id: 'discipline', label: '自律', en: 'HABIT' },
+  { to: '/growth', id: 'review', label: '复盘', en: 'REVIEW' },
+  { to: '/me', id: 'me', label: '我的', en: 'SELF' },
 ];
 
 const SKIN_CYCLE: Array<{ id: ThemePreference; label: string; short: string; Icon: typeof Sun }> = [
@@ -139,14 +136,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </button>
 
         <nav className="flex flex-1 flex-col gap-2" aria-label="主导航">
-          {NAV_ITEMS.map(({ to, label, en, Icon }) => {
+          {NAV_ITEMS.map(({ to, id, label, en }) => {
             const isActive =
               to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
             return (
               <NavLink
                 key={to}
                 to={to}
-                className="flex items-center justify-between border-[2.5px] px-3 py-2.5 transition-all"
+                className="group flex items-center justify-between border-[2.5px] px-2.5 py-2 transition-all"
                 style={{
                   background: isActive ? '#ffe600' : 'var(--surface)',
                   color: isActive ? '#0a0a0a' : 'var(--text)',
@@ -156,11 +153,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 }}
               >
                 <span className="flex items-center gap-2.5">
-                  <Icon
-                  size={17}
-                  strokeWidth={isActive ? 2.6 : 2}
-                  className={`transition-transform duration-200 ${isActive ? '-translate-y-0.5 scale-110' : ''}`}
-                />
+                  <NavColorIcon id={id} active={isActive} size={17} />
                   <span className="text-[14px] font-black">{label}</span>
                 </span>
                 <span
@@ -271,7 +264,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         }}
       >
         <div className="grid grid-cols-5">
-          {NAV_ITEMS.map(({ to, label, Icon }, idx) => {
+          {NAV_ITEMS.map(({ to, id, label }, idx) => {
             const isActive =
               to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
             return (
@@ -279,18 +272,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 key={to}
                 to={to}
                 aria-label={label}
-                className="flex min-h-[56px] flex-col items-center justify-center gap-1 py-2 text-[11px] font-black transition-colors"
+                className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-black transition-colors"
                 style={{
                   background: isActive ? '#ffe600' : 'var(--surface)',
                   color: isActive ? '#0a0a0a' : 'var(--text)',
                   borderRight: idx < 4 ? '2px solid var(--border-ink)' : 'none',
                 }}
               >
-                <Icon
-                  size={17}
-                  strokeWidth={isActive ? 2.6 : 2}
-                  className={`transition-transform duration-200 ${isActive ? '-translate-y-0.5 scale-110' : ''}`}
-                />
+                <NavColorIcon id={id} active={isActive} size={15} />
                 <span className="leading-none">{label}</span>
               </NavLink>
             );
