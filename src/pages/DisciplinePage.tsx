@@ -736,25 +736,23 @@ export const DisciplinePage: React.FC = () => {
             className="border-[3px] bg-[#0a0a0a] p-4 text-white"
             style={{ borderColor: 'var(--border-ink)', boxShadow: 'var(--shadow-hard)' }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="border-2 border-black bg-[#ffe600] px-2 py-0.5 text-[11px] font-black text-black">
-                    训练目标
-                  </span>
-                  <span className="text-[13.5px] font-black text-white">
-                    {FITNESS_GOAL_TEXT}
-                  </span>
-                </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="border-2 border-black bg-[#ffe600] px-2 py-0.5 text-[11px] font-black text-black">
+                  训练目标
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPrinciples((v) => !v)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-2 border-white bg-[#1a1a1a] px-2.5 py-1 text-[11.5px] font-black text-[#ffe600] transition-colors hover:bg-white hover:text-black"
+                >
+                  <span>执行原则 (8)</span>
+                  {showPrinciples ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowPrinciples((v) => !v)}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-2 border-white bg-[#1a1a1a] px-2.5 py-1 text-[11.5px] font-black text-[#ffe600] transition-colors hover:bg-white hover:text-black"
-              >
-                <span>执行原则 (8)</span>
-                {showPrinciples ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-              </button>
+              <div className="text-[13.5px] font-black leading-snug text-white">
+                {FITNESS_GOAL_TEXT}
+              </div>
             </div>
 
             {showPrinciples && (
@@ -882,26 +880,32 @@ export const DisciplinePage: React.FC = () => {
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
                 {[
-                  { sec: 60, label: '60s 孤立' },
-                  { sec: 90, label: '90s 标准' },
-                  { sec: 120, label: '120s 复合' },
-                ].map(({ sec, label }) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => startRestTimer(sec)}
-                    className="nb-btn py-1.5 font-mono-index text-[11.5px]"
-                    style={{
-                      background:
-                        restRunning && restTotal === sec ? '#1a56ff' : 'var(--surface-2)',
-                      color: restRunning && restTotal === sec ? '#ffffff' : 'var(--text)',
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
+                  { sec: 30, tag: '短休' },
+                  { sec: 60, tag: '孤立' },
+                  { sec: 90, tag: '标准' },
+                  { sec: 120, tag: '复合' },
+                ].map(({ sec, tag }) => {
+                  const active = restRunning && restTotal === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => startRestTimer(sec)}
+                      className="nb-btn !flex-col !gap-0.5 px-1 py-2"
+                      style={{
+                        background: active ? '#1a56ff' : 'var(--surface-2)',
+                        color: active ? '#ffffff' : 'var(--text)',
+                      }}
+                    >
+                      <span className="font-mono-index text-[13px] font-black leading-none">
+                        {sec}s
+                      </span>
+                      <span className="text-[10px] font-bold leading-none opacity-75">{tag}</span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </div>
