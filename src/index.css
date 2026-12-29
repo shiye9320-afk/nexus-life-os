@@ -484,6 +484,73 @@ body {
   }
 }
 
+/* ========== Sip 饮水典藏牌：双层柔和液面波浪动画 ========== */
+@keyframes waveSlide {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes waveSlideReverse {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes gentlePulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.nexus-wave-front {
+  animation: waveSlide 7.5s linear infinite;
+  will-change: transform;
+}
+
+.nexus-wave-back {
+  animation: waveSlideReverse 11.5s linear infinite;
+  will-change: transform;
+}
+
+.nexus-pulse-soft {
+  animation: gentlePulse 2.8s ease-in-out infinite;
+}
+
+/* ========== Nixtio 反白激活胶囊 Dock 微动效 ========== */
+.dock-tab {
+  transition:
+    flex-grow 0.34s var(--ease),
+    background-color 0.28s var(--ease),
+    color 0.24s var(--ease),
+    padding 0.32s var(--ease),
+    transform 0.16s var(--ease);
+}
+
+.dock-tab:active {
+  transform: scale(0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexus-wave-front,
+  .nexus-wave-back,
+  .nexus-pulse-soft {
+    animation: none;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;

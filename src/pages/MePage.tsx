@@ -10,6 +10,7 @@ import {
   EyeOff,
   Loader2,
   FileSpreadsheet,
+  MonitorSmartphone,
 } from 'lucide-react';
 import {
   AI_PROVIDER_PRESETS,
@@ -27,25 +28,52 @@ import {
   applyTheme,
   getSavedLightSkin,
   getSavedThemePreference,
+  resolveTheme,
   subscribeTheme,
 } from '../lib/theme';
 import { testAiConnection } from '../lib/ai';
 import { formatShortDay, recentDateKeys, toDateKey } from '../lib/date';
-import type { AiConfig, LightSkin, ThemePreference, UserTargets } from '../types/models';
+import type { AiConfig, LightSkin, ResolvedTheme, ThemePreference, UserTargets } from '../types/models';
+import { FineBarWaveChart } from '../components/FineBarWaveChart';
+import { LumenSkinSlider } from '../components/LumenSkinSlider';
 import { showToast } from '../lib/toast';
 
-/** 我的：成长统计热力图 + 三套 Trans 质感皮肤 + 个人目标 + AI 接口 + 本地数据主权 */
+/** 格式化环比微章文本与语义方向 */
+function formatDelta(
+  curr: number,
+  prev: number,
+  unit: string,
+  hasCurrData: boolean,
+  hasPrevData: boolean,
+): { text: string; tone: 'up' | 'down' | 'flat' } {
+  if (!hasCurrData) return { text: '待记录', tone: 'flat' };
+  if (!hasPrevData) return { text: '本周新启', tone: 'up' };
+  const diff = Math.round((curr - prev) * 10) / 10;
+  if (Math.abs(diff) < 0.05) return { text: '持平', tone: 'flat' };
+  const sign = diff > 0 ? '+' : '';
+  return {
+    text: `${sign}${Number.isInteger(diff) ? diff : diff.toFixed(1)}${unit}`,
+    tone: diff > 0 ? 'up' : 'down',
+  };
+}
+
+/** 我的：42 线三色波浪趋势图 + Nixtio 2×2 环比微卡 + Lumen 皮肤滑块 + 个人目标 + AI 接口 + 本地数据主权 */
 export const MePage: React.FC = () => {
   const today = toDateKey();
-  const last7 = recentDateKeys(7);
   const last14 = recentDateKeys(14);
+  const prev7Set = new Set(last14.slice(0, 7));
+  const curr7Set = new Set(last14.slice(7));
 
   const [themePref, setThemePref] = useState<ThemePreference>(() => getSavedThemePreference());
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveTheme(getSavedThemePreference()),
+  );
   const [lightSkin, setLightSkin] = useState<LightSkin>(() => getSavedLightSkin());
 
   useEffect(
     () =>
-      subscribeTheme((_, pref) => {
+      subscribeTheme((resolved, pref) => {
+        setResolvedTheme(resolved);
         setThemePref(pref);
         setLightSkin(getSavedLightSkin());
       }),
@@ -70,6 +98,8 @@ export const MePage: React.FC = () => {
     if (aiRow?.value) setAiForm(aiRow.value as AiConfig);
   }, [aiRow]);
 
+  const activeTargets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
+
   const tasks14 =
     useLiveQuery(() => db.tasks.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
   const water14 =
@@ -80,25 +110,148 @@ export const MePage: React.FC = () => {
     useLiveQuery(() => db.reviews.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
   const totalNotes = useLiveQuery(() => db.notes.count(), []) ?? 0;
 
-  const avgSleep =
-    reviews14.length > 0
-      ? (reviews14.reduce((s, r) => s + r.sleepHours, 0) / reviews14.length).toFixed(1)
-      : '—';
-  const avgEnergy =
-    reviews14.length > 0
-      ? (reviews14.reduce((s, r) => s + r.energy, 0) / reviews14.length).toFixed(1)
-      : '—';
+  // 计算近 14 天每日综合自律得分（0 ~ 100：任务 40 + 饮水 30 + 运动 15 + 复盘 15）
+  const dailyScores = last14.map((dk) => {
+    const dayTasks = tasks14.filter((t) => t.date === dk);
+    const taskScore =
+      dayTasks.length > 0 ? (dayTasks.filter((t) => t.done).length / dayTasks.length) * 40 : 0;
+    const dayWater = water14.filter((w) => w.date === dk).reduce((s, w) => s + w.amount, 0);
+    const waterScore = Math.min(1, dayWater / Math.max(1, activeTargets.waterGoalMl)) * 30;
+    const workoutScore = workouts14.some((w) => w.date === dk && w.done) ? 15 : 0;
+    const reviewScore = reviews14.some((r) => r.date === dk) ? 15 : 0;
+    return {
+      date: dk,
+      label: formatShortDay(dk).md,
+      value: Math.round(taskScore + waterScore + workoutScore + reviewScore),
+    };
+  });
+
+  const curr7Scores = dailyScores.slice(7);
+  const prev7Scores = dailyScores.slice(0, 7);
+  const curr7AvgScore = Math.round(curr7Scores.reduce((s, d) => s + d.value, 0) / 7);
+  const prev7AvgScore = Math.round(prev7Scores.reduce((s, d) => s + d.value, 0) / 7);
+  const waveDelta = formatDelta(
+    curr7AvgScore,
+    prev7AvgScore,
+    ' 分',
+    curr7AvgScore > 0,
+    prev7AvgScore > 0,
+  );
+
+  // 2×2 环比微卡统计（近 7 天 vs 前 7 天）
+  const curr7Tasks = tasks14.filter((t) => curr7Set.has(t.date));
+  const prev7Tasks = tasks14.filter((t) => prev7Set.has(t.date));
+  const currTaskRate =
+    curr7Tasks.length > 0
+      ? Math.round((curr7Tasks.filter((t) => t.done).length / curr7Tasks.length) * 100)
+      : 0;
+  const prevTaskRate =
+    prev7Tasks.length > 0
+      ? Math.round((prev7Tasks.filter((t) => t.done).length / prev7Tasks.length) * 100)
+      : 0;
+  const taskDelta = formatDelta(
+    currTaskRate,
+    prevTaskRate,
+    '%',
+    curr7Tasks.length > 0,
+    prev7Tasks.length > 0,
+  );
+
+  const curr7Reviews = reviews14.filter((r) => curr7Set.has(r.date));
+  const prev7Reviews = reviews14.filter((r) => prev7Set.has(r.date));
+  const reviewDelta = formatDelta(
+    curr7Reviews.length,
+    prev7Reviews.length,
+    ' 天',
+    curr7Reviews.length > 0,
+    prev7Reviews.length > 0,
+  );
+
+  const currSleepNum =
+    curr7Reviews.length > 0
+      ? curr7Reviews.reduce((s, r) => s + r.sleepHours, 0) / curr7Reviews.length
+      : 0;
+  const prevSleepNum =
+    prev7Reviews.length > 0
+      ? prev7Reviews.reduce((s, r) => s + r.sleepHours, 0) / prev7Reviews.length
+      : 0;
+  const sleepDelta = formatDelta(
+    currSleepNum,
+    prevSleepNum,
+    'h',
+    curr7Reviews.length > 0,
+    prev7Reviews.length > 0,
+  );
+
+  const currEnergyNum =
+    curr7Reviews.length > 0
+      ? curr7Reviews.reduce((s, r) => s + r.energy, 0) / curr7Reviews.length
+      : 0;
+  const prevEnergyNum =
+    prev7Reviews.length > 0
+      ? prev7Reviews.reduce((s, r) => s + r.energy, 0) / prev7Reviews.length
+      : 0;
+  const energyDelta = formatDelta(
+    currEnergyNum,
+    prevEnergyNum,
+    '',
+    curr7Reviews.length > 0,
+    prev7Reviews.length > 0,
+  );
+
+  const kpiCards = [
+    {
+      tag: '7D TASKS',
+      value: curr7Tasks.length > 0 ? `${currTaskRate}%` : '—',
+      sub: `完成 ${curr7Tasks.filter((t) => t.done).length}/${curr7Tasks.length} 项`,
+      delta: taskDelta,
+      progress: currTaskRate,
+      barGradient: 'linear-gradient(90deg, var(--accent) 0%, #e4a35d 100%)',
+    },
+    {
+      tag: '7D REVIEWS',
+      value: `${curr7Reviews.length} 天`,
+      sub: `共 ${totalNotes} 条灵光笔记`,
+      delta: reviewDelta,
+      progress: Math.round((curr7Reviews.length / 7) * 100),
+      barGradient: 'linear-gradient(90deg, var(--secondary) 0%, #8ac778 100%)',
+    },
+    {
+      tag: 'AVG SLEEP',
+      value: curr7Reviews.length > 0 ? `${currSleepNum.toFixed(1)} h` : '—',
+      sub: '建议 7.5 ~ 8.5 h',
+      delta: sleepDelta,
+      progress: Math.min(100, Math.round((currSleepNum / 8) * 100)),
+      barGradient: 'linear-gradient(90deg, #5b7aa8 0%, #8ea8cc 100%)',
+    },
+    {
+      tag: 'AVG ENERGY',
+      value: curr7Reviews.length > 0 ? `${currEnergyNum.toFixed(1)} / 5` : '—',
+      sub: '近 7 日状态均值',
+      delta: energyDelta,
+      progress: Math.round((currEnergyNum / 5) * 100),
+      barGradient: 'linear-gradient(90deg, var(--warn) 0%, #6db364 100%)',
+    },
+  ];
 
   const handleSelectTheme = (pref: ThemePreference) => {
     setThemePref(pref);
     if (pref === 'paper' || pref === 'matcha') setLightSkin(pref);
-    applyTheme(pref, pref === 'paper' || pref === 'matcha' ? pref : lightSkin);
-    showToast('皮肤已切换');
+    const nextResolved = applyTheme(pref, pref === 'paper' || pref === 'matcha' ? pref : lightSkin);
+    setResolvedTheme(nextResolved);
+    const labelMap: Record<ThemePreference, string> = {
+      paper: '暖纸手账',
+      matcha: '奶油抹茶',
+      dark: '深焙暗夜',
+      system: '跟随系统',
+    };
+    showToast(`皮肤已切至「${labelMap[pref]}」`);
   };
 
   const handleSelectLightSkin = (ls: LightSkin) => {
     setLightSkin(ls);
-    applyTheme('system', ls);
+    const nextResolved = applyTheme('system', ls);
+    setResolvedTheme(nextResolved);
     showToast(`系统浅色时默认使用「${ls === 'paper' ? '暖纸手账' : '奶油抹茶'}」`);
   };
 
@@ -212,72 +365,74 @@ export const MePage: React.FC = () => {
         </h1>
       </div>
 
-      {/* 1. 近 14 天成长统计 */}
-      <section className="card space-y-4 p-5">
-        <div className="th-label">14-DAY METRICS</div>
+      {/* 1. 近 14 天成长统计：Nixtio 2×2 环比微卡 + 42 线三色波浪趋势图 + 热力图 */}
+      <section className="space-y-4">
+        {/* 2×2 环比微卡（大号衬线数字 + 环比微章 + 底部 3px 渐变细进度条） */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {kpiCards.map((k) => {
+            const badgeStyle =
+              k.delta.tone === 'up'
+                ? { background: 'var(--secondary-soft)', color: 'var(--ok)' }
+                : k.delta.tone === 'down'
+                  ? { background: 'rgba(188, 70, 59, 0.14)', color: 'var(--danger)' }
+                  : { background: 'var(--surface-3)', color: 'var(--muted)' };
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <div className="card-subtle p-3.5">
-            <div className="th-label !text-[9.5px]">REVIEWS</div>
-            <div className="font-serif-editorial tabular-nums mt-1 text-[24px] font-semibold">
-              {reviews14.length} 天
-            </div>
-          </div>
-          <div className="card-subtle p-3.5">
-            <div className="th-label !text-[9.5px]">AVG SLEEP</div>
-            <div className="font-serif-editorial tabular-nums mt-1 text-[24px] font-semibold">
-              {avgSleep} h
-            </div>
-          </div>
-          <div className="card-subtle p-3.5">
-            <div className="th-label !text-[9.5px]">AVG ENERGY</div>
-            <div className="font-serif-editorial tabular-nums mt-1 text-[24px] font-semibold">
-              {avgEnergy} / 5
-            </div>
-          </div>
-          <div className="card-subtle p-3.5">
-            <div className="th-label !text-[9.5px]">NOTES</div>
-            <div className="font-serif-editorial tabular-nums mt-1 text-[24px] font-semibold">
-              {totalNotes} 条
-            </div>
-          </div>
+            return (
+              <div
+                key={k.tag}
+                className="card relative flex flex-col justify-between overflow-hidden p-4 pb-5"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="th-label !text-[9.5px]">{k.tag}</span>
+                  <span
+                    className="font-mono-index rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                    style={badgeStyle}
+                  >
+                    {k.delta.text}
+                  </span>
+                </div>
+                <div className="font-serif-editorial tabular-nums mt-2 text-[26px] font-semibold leading-none" style={{ color: 'var(--text)' }}>
+                  {k.value}
+                </div>
+                <div className="mt-1.5 text-[11px]" style={{ color: 'var(--muted)' }}>
+                  {k.sub}
+                </div>
+                {/* 底部 3px 细进度条 */}
+                <div
+                  className="absolute inset-x-0 bottom-0 h-[3px]"
+                  style={{ background: 'var(--track)' }}
+                >
+                  <div
+                    className="h-full rounded-r-full transition-all duration-700"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, k.progress))}%`,
+                      background: k.barGradient,
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="card-subtle p-4">
-            <div className="th-label mb-3">7-DAY COMPLETION</div>
-            <div className="grid h-[104px] grid-cols-7 items-end gap-2">
-              {last7.map((dk) => {
-                const list = tasks14.filter((t) => t.date === dk);
-                const rate =
-                  list.length > 0
-                    ? Math.round((list.filter((t) => t.done).length / list.length) * 100)
-                    : 0;
-                const { wk } = formatShortDay(dk);
-                return (
-                  <div key={dk} className="flex h-full flex-col items-center justify-end gap-1">
-                    <span className="font-mono-index text-[9.5px]" style={{ color: 'var(--muted)' }}>
-                      {list.length > 0 ? `${rate}%` : ''}
-                    </span>
-                    <div className="flex h-[64px] w-full items-end rounded-md" style={{ background: 'var(--track)' }}>
-                      <div
-                        className="w-full rounded-md transition-all"
-                        style={{
-                          height: `${rate > 0 ? Math.max(12, rate) : 0}%`,
-                          background: dk === today ? 'var(--accent)' : 'var(--secondary)',
-                        }}
-                      />
-                    </div>
-                    <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                      {dk === today ? '今' : wk}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+        {/* 42 线三色梯度波浪趋势图 + 14 天热力矩阵 */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <FineBarWaveChart
+              points={dailyScores.map((d) => ({ label: d.label, value: d.value }))}
+              headlineTag="14-DAY DISCIPLINE WAVE"
+              headlineValue={`${curr7AvgScore} 分`}
+              rateBadge={
+                waveDelta.text === '待记录'
+                  ? '近 7 日均分'
+                  : waveDelta.text === '本周新启'
+                    ? '本周新启'
+                    : `较上周 ${waveDelta.text}`
+              }
+            />
           </div>
 
-          <div className="card-subtle p-4">
+          <div className="card flex flex-col justify-between p-5 lg:col-span-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="th-label">14-DAY HEATMAP</span>
               <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
@@ -296,7 +451,7 @@ export const MePage: React.FC = () => {
                 return (
                   <div
                     key={dk}
-                    className="font-mono-index flex items-center justify-center rounded-[10px] py-2 text-[11px] font-semibold"
+                    className="font-mono-index flex items-center justify-center rounded-[10px] py-2.5 text-[11px] font-semibold"
                     style={{
                       background:
                         score === 0
@@ -311,6 +466,9 @@ export const MePage: React.FC = () => {
                 );
               })}
             </div>
+            <div className="mt-3 text-[11px]" style={{ color: 'var(--muted)' }}>
+              综合分由任务完成（40）+ 饮水达标（30）+ 运动（15）+ 复盘（15）实时合成。
+            </div>
           </div>
         </div>
       </section>
@@ -319,57 +477,55 @@ export const MePage: React.FC = () => {
         {/* 2. 三套皮肤 + 个人目标 */}
         <div className="space-y-5 lg:col-span-6">
           <section className="card space-y-3.5 p-5">
-            <div>
-              <div className="th-label">APPEARANCE</div>
-              <h2 className="font-serif-editorial mt-0.5 text-[19px] font-semibold">三套皮肤与暗色模式</h2>
+            <div className="flex items-end justify-between gap-2">
+              <div>
+                <div className="th-label">APPEARANCE · LUMEN</div>
+                <h2 className="font-serif-editorial mt-0.5 text-[19px] font-semibold">三套皮肤与暗色模式</h2>
+              </div>
+              <span className="th-label !text-[9.5px]">
+                {themePref === 'system' ? 'AUTO' : resolvedTheme.toUpperCase()}
+              </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {(
-                [
-                  { id: 'paper', name: '暖纸手账', desc: '暖亚麻 × 陶土棕', swatch: ['#f6f1e9', '#c2683a'] },
-                  { id: 'matcha', name: '奶油抹茶', desc: '清玉白 × 苔藓绿', swatch: ['#f5f4ec', '#557b48'] },
-                  { id: 'dark', name: '深焙暗夜', desc: '纯黑底 × 暖琥珀', swatch: ['#0a0806', '#e39a68'] },
-                  { id: 'system', name: '跟随系统', desc: '自动切换浅色/暗夜', swatch: ['#f6f1e9', '#0a0806'] },
-                ] as const
-              ).map((item) => {
-                const active = themePref === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectTheme(item.id)}
-                    className="flex items-center justify-between gap-2 rounded-[16px] border p-3.5 text-left transition-all"
-                    style={{
-                      background: active ? 'var(--surface)' : 'var(--surface-2)',
-                      borderColor: active ? 'var(--text)' : 'var(--line)',
-                      boxShadow: active ? 'var(--shadow)' : 'none',
-                    }}
-                  >
-                    <div>
-                      <div className="font-serif-editorial text-[14px] font-semibold">{item.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                        {item.desc}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 -space-x-1">
-                      <span
-                        className="h-5 w-5 rounded-full border"
-                        style={{ background: item.swatch[0], borderColor: 'var(--line-strong)' }}
-                      />
-                      <span
-                        className="h-5 w-5 rounded-full border"
-                        style={{ background: item.swatch[1], borderColor: 'var(--line-strong)' }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
+            {/* Lumen 昼夜皮肤三段滑动胶囊 */}
+            <LumenSkinSlider value={resolvedTheme} onChange={(next) => handleSelectTheme(next)} />
+
+            {/* 跟随系统外观开关 */}
+            <div className="card-subtle flex items-center justify-between gap-3 px-3.5 py-3">
+              <div className="flex items-center gap-2.5">
+                <MonitorSmartphone size={16} style={{ color: 'var(--accent)' }} />
+                <div>
+                  <div className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
+                    跟随系统昼夜切换
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+                    自动适配手机深色 / 浅色外观
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={themePref === 'system'}
+                onClick={() => handleSelectTheme(themePref === 'system' ? resolvedTheme : 'system')}
+                className="relative h-7 w-12 shrink-0 rounded-full transition-colors"
+                style={{
+                  background: themePref === 'system' ? 'var(--knob-bg)' : 'var(--track)',
+                }}
+              >
+                <span
+                  className="absolute top-1 block h-5 w-5 rounded-full shadow transition-transform duration-300"
+                  style={{
+                    background: themePref === 'system' ? 'var(--knob-ink)' : 'var(--surface)',
+                    transform: themePref === 'system' ? 'translateX(24px)' : 'translateX(4px)',
+                  }}
+                />
+              </button>
             </div>
 
             {themePref === 'system' && (
               <div className="card-subtle flex items-center justify-between px-3.5 py-2.5 text-[12px]">
-                <span style={{ color: 'var(--ink-2)' }}>系统浅色偏好：</span>
+                <span style={{ color: 'var(--ink-2)' }}>系统浅色默认皮肤：</span>
                 <div className="flex gap-1.5">
                   <button
                     type="button"

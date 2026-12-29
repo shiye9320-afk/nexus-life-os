@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Sparkles,
@@ -11,6 +11,8 @@ import {
   Loader2,
   CornerDownRight,
   ArrowRight,
+  Calendar,
+  Clock,
 } from 'lucide-react';
 import { db } from '../lib/db';
 import { generatePlanDraft, type PlannedTaskDraft } from '../lib/ai';
@@ -31,10 +33,17 @@ const GOAL_CAT_LABEL: Record<GoalItem['category'], string> = {
   life: '生活体验',
 };
 
-/** 计划与长期目标页（人文衬线排版 + 旋钮胶囊排程 + 里程碑拆解） */
+const WEEK_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
+
+/** 计划与长期目标页（Nixtio 无网格极简月历点阵 + 深墨时间胶囊 + AI 排程 + 里程碑拆解） */
 export const PlanPage: React.FC = () => {
   const today = toDateKey();
   const [dateKey, setDateKey] = useState(today);
+  const [showCalendar, setShowCalendar] = useState(true);
+  const [calMonth, setCalMonth] = useState(() => {
+    const [y, m] = today.split('-').map(Number);
+    return { year: y, month: m };
+  });
 
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('mid');
@@ -53,9 +62,61 @@ export const PlanPage: React.FC = () => {
   const [gDeadline, setGDeadline] = useState('');
   const [milestoneInputs, setMilestoneInputs] = useState<Record<string, string>>({});
 
+  // 月历起止键与矩阵生成
+  const { monthStart, monthEnd, calendarCells } = useMemo(() => {
+    const { year, month } = calMonth;
+    const mm = String(month).padStart(2, '0');
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 周一 = 0
+    const cells: Array<{ key: string; day: number } | null> = [];
+    for (let i = 0; i < firstWeekday; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({
+        key: `${year}-${mm}-${String(d).padStart(2, '0')}`,
+        day: d,
+      });
+    }
+    return {
+      monthStart: `${year}-${mm}-01`,
+      monthEnd: `${year}-${mm}-${String(daysInMonth).padStart(2, '0')}`,
+      calendarCells: cells,
+    };
+  }, [calMonth]);
+
+  const monthTasks =
+    useLiveQuery(
+      () => db.tasks.where('date').between(monthStart, monthEnd, true, true).toArray(),
+      [monthStart, monthEnd],
+    ) ?? [];
+
   const tasks = useLiveQuery(() => db.tasks.where('date').equals(dateKey).sortBy('order'), [dateKey]) ?? [];
   const goals = useLiveQuery(() => db.goals.orderBy('createdAt').reverse().toArray(), []) ?? [];
   const activeGoals = goals.filter((g) => g.status === 'active');
+
+  // 计算当月每日任务完成状态点（allDone | partial | pending）
+  const dayDotMap = useMemo(() => {
+    const map = new Map<string, { total: number; done: number }>();
+    for (const t of monthTasks) {
+      const cur = map.get(t.date) ?? { total: 0, done: 0 };
+      cur.total += 1;
+      if (t.done) cur.done += 1;
+      map.set(t.date, cur);
+    }
+    return map;
+  }, [monthTasks]);
+
+  const selectDateAndSyncMonth = (nextKey: string) => {
+    setDateKey(nextKey);
+    const [y, m] = nextKey.split('-').map(Number);
+    if (y && m) setCalMonth({ year: y, month: m });
+  };
+
+  const shiftCalMonth = (delta: number) => {
+    setCalMonth(({ year, month }) => {
+      const dt = new Date(year, month - 1 + delta, 1);
+      return { year: dt.getFullYear(), month: dt.getMonth() + 1 };
+    });
+  };
 
   const doneCount = tasks.filter((t) => t.done).length;
   const undoneCount = tasks.length - doneCount;
@@ -194,37 +255,174 @@ export const PlanPage: React.FC = () => {
           </h1>
         </div>
 
-        <div
-          className="inline-flex items-center gap-1 rounded-full border px-1.5 py-1"
-          style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex items-center gap-1 rounded-full border px-1.5 py-1"
+            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
+            <button
+              type="button"
+              onClick={() => selectDateAndSyncMonth(shiftDateKey(dateKey, -1))}
+              className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-2)]"
+              aria-label="前一天"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => selectDateAndSyncMonth(today)}
+              className="font-serif-editorial px-2 text-[13.5px] font-semibold"
+              style={{ color: dateKey === today ? 'var(--accent)' : 'var(--text)' }}
+            >
+              {dateKey === today ? '今天 · ' : ''}
+              {formatZhDate(dateKey)}
+            </button>
+            <button
+              type="button"
+              onClick={() => selectDateAndSyncMonth(shiftDateKey(dateKey, 1))}
+              className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-2)]"
+              aria-label="后一天"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setDateKey(shiftDateKey(dateKey, -1))}
-            className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-2)]"
-            aria-label="前一天"
+            onClick={() => setShowCalendar((v) => !v)}
+            aria-expanded={showCalendar}
+            className="btn-ghost !min-h-[40px] !px-3.5 !text-[12.5px]"
           >
-            <ChevronLeft size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDateKey(today)}
-            className="font-serif-editorial px-2 text-[13.5px] font-semibold"
-            style={{ color: dateKey === today ? 'var(--accent)' : 'var(--text)' }}
-          >
-            {dateKey === today ? '今天 · ' : ''}
-            {formatZhDate(dateKey)}
-          </button>
-          <button
-            type="button"
-            onClick={() => setDateKey(shiftDateKey(dateKey, 1))}
-            className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-2)]"
-            aria-label="后一天"
-          >
-            <ChevronRight size={16} />
+            <Calendar size={14} style={{ color: 'var(--accent)' }} />
+            <span>{showCalendar ? '收起月历' : '月历点阵'}</span>
           </button>
         </div>
       </div>
+
+      {/* Nixtio 极简无网格月历点阵 */}
+      {showCalendar && (
+        <section className="card p-4 sm:p-5" aria-label="当月极简点阵月历">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div>
+              <div className="th-label">CALENDAR MATRIX</div>
+              <div className="font-serif-editorial mt-0.5 text-[18px] font-semibold" style={{ color: 'var(--text)' }}>
+                {calMonth.year} 年 {calMonth.month} 月
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => shiftCalMonth(-1)}
+                aria-label="上个月"
+                className="grid h-8 w-8 place-items-center rounded-full border transition-colors hover:bg-[var(--surface-2)]"
+                style={{ borderColor: 'var(--line)' }}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => selectDateAndSyncMonth(today)}
+                className="btn-ghost !min-h-[32px] !px-2.5 !py-1 !text-[11.5px]"
+              >
+                今月
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftCalMonth(1)}
+                aria-label="下个月"
+                className="grid h-8 w-8 place-items-center rounded-full border transition-colors hover:bg-[var(--surface-2)]"
+                style={{ borderColor: 'var(--line)' }}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+
+          {/* 周一至周日极简字标 */}
+          <div className="mb-1.5 grid grid-cols-7 text-center">
+            {WEEK_HEADERS.map((wh) => (
+              <span key={wh} className="th-label py-1 !text-[10px]">
+                {wh}
+              </span>
+            ))}
+          </div>
+
+          {/* 无边框高呼吸感日期点阵 */}
+          <div className="grid grid-cols-7 gap-y-1 text-center">
+            {calendarCells.map((cell, idx) => {
+              if (!cell) return <div key={`empty-${idx}`} className="h-[42px]" />;
+              const isSelected = cell.key === dateKey;
+              const isTodayCell = cell.key === today;
+              const stat = dayDotMap.get(cell.key);
+              const dotColor = !stat
+                ? null
+                : stat.done === stat.total
+                  ? isSelected
+                    ? '#9ce08b'
+                    : 'var(--ok)'
+                  : stat.done > 0
+                    ? isSelected
+                      ? '#f3c49d'
+                      : 'var(--warn)'
+                    : isSelected
+                      ? '#ffb29b'
+                      : 'var(--accent)';
+
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  onClick={() => setDateKey(cell.key)}
+                  aria-label={`${cell.key}${stat ? `，共${stat.total}项任务已完成${stat.done}项` : ''}`}
+                  aria-pressed={isSelected}
+                  className="mx-auto flex h-[42px] w-[42px] flex-col items-center justify-center rounded-full transition-all active:scale-95"
+                  style={{
+                    background: isSelected ? 'var(--knob-bg)' : 'transparent',
+                    color: isSelected ? 'var(--knob-ink)' : 'var(--text)',
+                    border:
+                      isTodayCell && !isSelected
+                        ? '1.5px solid var(--accent)'
+                        : '1.5px solid transparent',
+                  }}
+                >
+                  <span className="font-mono-index text-[13px] font-semibold leading-none">
+                    {cell.day}
+                  </span>
+                  <span className="mt-1 flex h-1.5 items-center justify-center">
+                    {dotColor && (
+                      <span
+                        className="h-[4.5px] w-[4.5px] rounded-full"
+                        style={{ background: dotColor }}
+                      />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-[11px]"
+            style={{ borderColor: 'var(--line)', color: 'var(--muted)' }}
+          >
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ok)' }} />
+                全部完成
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--warn)' }} />
+                推进中
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
+                待开始
+              </span>
+            </div>
+            <span className="font-mono-index">本月 {monthTasks.length} 项计划</span>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
@@ -290,7 +488,11 @@ export const PlanPage: React.FC = () => {
                               {d.title}
                             </span>
                             {d.timeSlot && (
-                              <span className="font-mono-index ml-2 text-[11px]" style={{ color: 'var(--muted)' }}>
+                              <span
+                                className="font-mono-index ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                                style={{ background: 'var(--knob-bg)', color: 'var(--knob-ink)' }}
+                              >
+                                <Clock size={10} />
                                 {d.timeSlot}
                               </span>
                             )}
@@ -444,7 +646,14 @@ export const PlanPage: React.FC = () => {
                             {pm.label}
                           </span>
                           {t.timeSlot && (
-                            <span className="font-mono-index" style={{ color: 'var(--muted)' }}>
+                            <span
+                              className="font-mono-index inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold"
+                              style={{
+                                background: t.done ? 'var(--surface-3)' : 'var(--knob-bg)',
+                                color: t.done ? 'var(--muted)' : 'var(--knob-ink)',
+                              }}
+                            >
+                              <Clock size={10} />
                               {t.timeSlot}
                             </span>
                           )}

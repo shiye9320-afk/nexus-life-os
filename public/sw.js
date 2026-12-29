@@ -3,7 +3,7 @@
  * - 离线可用 + 后台静默更新静态资源
  * - 本地通知采用纯白单色 badge-96.png，点击可精准跳转至对应 Hash 路由
  */
-const CACHE = 'nexus-life-os-v2';
+const CACHE = 'nexus-life-os-v3';
 const SHELL = [
   './',
   './index.html',

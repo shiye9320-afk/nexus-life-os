@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 
 export type CollectorPalette = 'sunset' | 'mist' | 'dune' | 'twilight';
 
@@ -14,6 +14,8 @@ export interface CollectorCardData {
   unit?: string;
   footHint: string;
   palette: CollectorPalette;
+  /** 可选：启用 Sip 风格实时液面微交互（0 ~ 100），用于饮水节律卡 */
+  liquidPercent?: number;
   primaryActionLabel: string;
   onPrimaryAction: () => void;
   secondaryActionLabel?: string;
@@ -116,6 +118,14 @@ export const CollectorCardDeck: React.FC<CollectorCardDeckProps> = ({ cards }) =
         {cards.map((card, i) => {
           const p = PALETTES[card.palette];
           const isFocused = i === activeIdx;
+          const hasLiquid = typeof card.liquidPercent === 'number';
+          const clampedLiquid = hasLiquid
+            ? Math.max(0, Math.min(100, card.liquidPercent ?? 0))
+            : 0;
+          // 液面从底部 12%（轻波蓄水）随饮水进度平滑涨至 94% 满杯
+          const liquidHeightPct = hasLiquid ? 12 + clampedLiquid * 0.82 : 0;
+          const liquidFull = hasLiquid && clampedLiquid >= 100;
+
           return (
             <article
               key={card.index}
@@ -129,23 +139,72 @@ export const CollectorCardDeck: React.FC<CollectorCardDeckProps> = ({ cards }) =
                 border: '1px solid rgba(255, 255, 255, 0.36)',
               }}
             >
-              {/* 轻盈水彩远山与微光日月 SVG 背景装饰 */}
-              <svg
-                viewBox="0 0 280 260"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 h-full w-full"
-              >
-                <circle cx="212" cy="74" r="24" fill={p.sun} />
-                <path
-                  d="M0 162 Q65 112 136 142 T280 128 L280 260 L0 260 Z"
-                  fill={p.mountainBack}
-                />
-                <path
-                  d="M0 184 Q88 148 168 176 T280 156 L280 260 L0 260 Z"
-                  fill={p.mountainFront}
-                />
-              </svg>
+              {/* 背景装饰：设置 liquidPercent 时启用 Sip 实时波动液面，否则渲染水彩远山 */}
+              {hasLiquid ? (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  {/* 顶部柔和天光 */}
+                  <div
+                    className="absolute right-5 top-5 h-16 w-16 rounded-full blur-xl"
+                    style={{ background: p.sun, opacity: 0.6 }}
+                  />
+                  {/* 随饮水比例平滑上涨的动态液柱容器 */}
+                  <div
+                    className="absolute inset-x-0 bottom-0 transition-[height] duration-700"
+                    style={{
+                      height: `${liquidHeightPct}%`,
+                      transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    {/* 后层柔波（反向慢流） */}
+                    <svg
+                      viewBox="0 0 600 40"
+                      preserveAspectRatio="none"
+                      className="nexus-wave-back absolute -top-[18px] left-0 h-[22px] w-[200%]"
+                    >
+                      <path
+                        d="M0 20 Q75 4 150 20 T300 20 T450 20 T600 20 L600 40 L0 40 Z"
+                        fill="rgba(54, 92, 56, 0.34)"
+                      />
+                    </svg>
+                    {/* 前层主波（清透翠雾） */}
+                    <svg
+                      viewBox="0 0 600 40"
+                      preserveAspectRatio="none"
+                      className="nexus-wave-front absolute -top-[14px] left-0 h-[20px] w-[200%]"
+                    >
+                      <path
+                        d="M0 18 Q75 34 150 18 T300 18 T450 18 T600 18 L600 40 L0 40 Z"
+                        fill="rgba(34, 62, 38, 0.62)"
+                      />
+                    </svg>
+                    {/* 液面主体渐变 */}
+                    <div
+                      className="h-full w-full"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(34, 62, 38, 0.62) 0%, rgba(22, 42, 26, 0.86) 100%)',
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <svg
+                  viewBox="0 0 280 260"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                >
+                  <circle cx="212" cy="74" r="24" fill={p.sun} />
+                  <path
+                    d="M0 162 Q65 112 136 142 T280 128 L280 260 L0 260 Z"
+                    fill={p.mountainBack}
+                  />
+                  <path
+                    d="M0 184 Q88 148 168 176 T280 156 L280 260 L0 260 Z"
+                    fill={p.mountainFront}
+                  />
+                </svg>
+              )}
 
               {/* 顶部序号与状态徽标 */}
               <div className="relative z-10 flex items-center justify-between">
@@ -158,14 +217,18 @@ export const CollectorCardDeck: React.FC<CollectorCardDeckProps> = ({ cards }) =
                 <span
                   className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium backdrop-blur-sm"
                   style={{
-                    background: 'rgba(255, 255, 255, 0.42)',
+                    background: 'rgba(255, 255, 255, 0.48)',
                     color: p.topInk,
                   }}
                 >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ background: card.statusActive ? p.dot : p.topMuted }}
-                  />
+                  {liquidFull ? (
+                    <Sparkles size={11} className="nexus-pulse-soft" style={{ color: p.dot }} />
+                  ) : (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ background: card.statusActive ? p.dot : p.topMuted }}
+                    />
+                  )}
                   {card.statusText}
                 </span>
               </div>

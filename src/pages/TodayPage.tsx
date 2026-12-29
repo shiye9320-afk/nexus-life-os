@@ -12,23 +12,27 @@ import {
 import { db, DEFAULT_TARGETS } from '../lib/db';
 import {
   daysUntil,
+  formatShortDay,
   formatZhDate,
   getGreeting,
   getLunarText,
   getQuoteForDate,
   nowTimeStr,
+  recentDateKeys,
   toDateKey,
   toMonthKey,
   uid,
 } from '../lib/date';
 import type { UserTargets } from '../types/models';
 import { CollectorCardDeck, type CollectorCardData } from '../components/CollectorCardDeck';
+import { ConcentricRings } from '../components/ConcentricRings';
 import { showToast } from '../lib/toast';
 
-/** 今日总览（手机端优先：人文衬线卷首 + 胶囊快录 + 4 枚水彩远山典藏状态牌 + 旋钮快捷操作 + 待办与倒计时） */
+/** 今日总览（7 日横向圆轨条 + 胶囊快录 + 三层同心发光环 + Sip 液面典藏状态牌 + 旋钮快捷操作 + 待办与倒计时） */
 export const TodayPage: React.FC = () => {
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
+  const [selectedDate, setSelectedDate] = useState(() => toDateKey());
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [quickTask, setQuickTask] = useState('');
 
@@ -44,17 +48,40 @@ export const TodayPage: React.FC = () => {
   }, []);
 
   const today = toDateKey(now);
+  const isTodaySelected = selectedDate === today;
+  const weekDays = recentDateKeys(7, now);
   const monthKey = toMonthKey(now);
   const lunar = getLunarText(now);
   const greeting = getGreeting(now);
-  const quote = getQuoteForDate(today, quoteOffset);
+  const quote = getQuoteForDate(selectedDate, quoteOffset);
 
   const targetsRow = useLiveQuery(() => db.kv.get('targets'), []);
   const targets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
 
-  const tasks = useLiveQuery(() => db.tasks.where('date').equals(today).sortBy('order'), [today]) ?? [];
-  const waterLogs = useLiveQuery(() => db.waterLogs.where('date').equals(today).toArray(), [today]) ?? [];
-  const workouts = useLiveQuery(() => db.workouts.where('date').equals(today).toArray(), [today]) ?? [];
+  // 查询近 7 天活跃打卡记录（用于 7 日圆轨条状态点）
+  const weekTasks =
+    useLiveQuery(
+      () => db.tasks.where('date').between(weekDays[0], today, true, true).toArray(),
+      [today],
+    ) ?? [];
+  const weekWater =
+    useLiveQuery(
+      () => db.waterLogs.where('date').between(weekDays[0], today, true, true).toArray(),
+      [today],
+    ) ?? [];
+  const weekWorkouts =
+    useLiveQuery(
+      () => db.workouts.where('date').between(weekDays[0], today, true, true).toArray(),
+      [today],
+    ) ?? [];
+
+  // 当前所选日期的数据
+  const tasks =
+    useLiveQuery(() => db.tasks.where('date').equals(selectedDate).sortBy('order'), [selectedDate]) ?? [];
+  const waterLogs =
+    useLiveQuery(() => db.waterLogs.where('date').equals(selectedDate).toArray(), [selectedDate]) ?? [];
+  const workouts =
+    useLiveQuery(() => db.workouts.where('date').equals(selectedDate).toArray(), [selectedDate]) ?? [];
   const allTxs = useLiveQuery(() => db.transactions.toArray(), []) ?? [];
   const countdowns = useLiveQuery(() => db.countdowns.orderBy('targetDate').toArray(), []) ?? [];
 
@@ -67,14 +94,18 @@ export const TodayPage: React.FC = () => {
 
   const doneWorkouts = workouts.filter((w) => w.done);
   const workoutMins = doneWorkouts.reduce((s, w) => s + w.durationMin, 0);
+  const workoutPercent =
+    workouts.length > 0 ? Math.round((doneWorkouts.length / workouts.length) * 100) : 0;
 
-  const todayExpense = allTxs
-    .filter((tx) => tx.date === today && tx.type === 'expense')
+  const dayExpense = allTxs
+    .filter((tx) => tx.date === selectedDate && tx.type === 'expense')
     .reduce((s, x) => s + x.amount, 0);
   const monthExpense = allTxs
     .filter((tx) => tx.date.startsWith(monthKey) && tx.type === 'expense')
     .reduce((s, x) => s + x.amount, 0);
   const budgetLeft = targets.monthlyBudget - monthExpense;
+
+  const dayLabel = isTodaySelected ? '今日' : formatShortDay(selectedDate).md;
 
   const handleQuickAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +113,7 @@ export const TodayPage: React.FC = () => {
     if (!title) return;
     await db.tasks.add({
       id: uid('task'),
-      date: today,
+      date: selectedDate,
       title,
       done: false,
       priority: 'mid',
@@ -90,17 +121,17 @@ export const TodayPage: React.FC = () => {
       createdAt: new Date().toISOString(),
     });
     setQuickTask('');
-    showToast('已加入今日清单');
+    showToast(`已加入${dayLabel}清单`);
   };
 
   const handleAddWater = async (amount: number) => {
     await db.waterLogs.add({
       id: uid('water'),
-      date: today,
+      date: selectedDate,
       amount,
       time: nowTimeStr(),
     });
-    showToast(`饮水 +${amount} ml`);
+    showToast(`${dayLabel}饮水 +${amount} ml`);
   };
 
   const handleUndoWater = async () => {
@@ -126,12 +157,24 @@ export const TodayPage: React.FC = () => {
     showToast('重要日倒计时已添加');
   };
 
-  // 4 枚水彩远山典藏状态牌数据
+  // 计算 7 日圆轨条每日状态点：'full' 抹茶绿 | 'partial' 琥珀金 | 'none'
+  const getDayDot = (dk: string): 'full' | 'partial' | 'none' => {
+    const dt = weekTasks.filter((t) => t.date === dk);
+    const dw = weekWater.filter((w) => w.date === dk).reduce((s, x) => s + x.amount, 0);
+    const dwo = weekWorkouts.filter((w) => w.date === dk && w.done).length;
+    const allTasksDone = dt.length > 0 && dt.every((t) => t.done);
+    const waterMet = dw >= targets.waterGoalMl;
+    if (allTasksDone || (waterMet && dwo > 0)) return 'full';
+    if (dt.some((t) => t.done) || dw > 0 || dwo > 0) return 'partial';
+    return 'none';
+  };
+
+  // 4 枚典藏状态牌数据（N° 02 饮水牌开启 Sip 实时流动液面）
   const collectorCards: CollectorCardData[] = [
     {
       index: '01',
       englishTag: 'TASKS',
-      title: '今日行动进度',
+      title: `${dayLabel}行动进度`,
       subtitle: totalCount > 0 ? `已完成 ${doneCount} / ${totalCount} 项` : '先写下今天最重要的 1 件事',
       statusText: totalCount > 0 && doneCount === totalCount ? '全部完成' : '进行中',
       statusActive: doneCount > 0,
@@ -147,7 +190,7 @@ export const TodayPage: React.FC = () => {
       index: '02',
       englishTag: 'HYDRATION',
       title: '饮水节律打卡',
-      subtitle: `今日目标 ${targets.waterGoalMl} ml · 达成 ${waterPercent}%`,
+      subtitle: `目标 ${targets.waterGoalMl} ml · 达成 ${waterPercent}%`,
       statusText: waterPercent >= 100 ? '已达标' : `已喝 ${waterLogs.length} 杯`,
       statusActive: waterTotal > 0,
       bigValue: `${waterTotal}`,
@@ -157,6 +200,7 @@ export const TodayPage: React.FC = () => {
           ? '水分补给充足，继续保持'
           : `距离目标还差 ${Math.max(0, targets.waterGoalMl - waterTotal)} ml`,
       palette: 'mist',
+      liquidPercent: waterPercent,
       primaryActionLabel: '立刻喝水 +250 ml',
       onPrimaryAction: () => handleAddWater(250),
       secondaryActionLabel: '饮食热量与 7 天趋势',
@@ -182,7 +226,7 @@ export const TodayPage: React.FC = () => {
       index: '04',
       englishTag: 'BUDGET',
       title: '本月预算结余',
-      subtitle: `今日支出 ¥${todayExpense.toFixed(todayExpense % 1 === 0 ? 0 : 1)}`,
+      subtitle: `${dayLabel}支出 ¥${dayExpense.toFixed(dayExpense % 1 === 0 ? 0 : 1)}`,
       statusText: budgetLeft >= 0 ? '预算健康' : '已超预算',
       statusActive: budgetLeft >= 0,
       bigValue: `¥${Math.round(budgetLeft)}`,
@@ -196,25 +240,35 @@ export const TodayPage: React.FC = () => {
   ];
 
   return (
-    <div className="fade-up space-y-6">
-      {/* 1. 卷首人文排版：日期农历 + 衬线大标题 + 精密时钟 + 每日共勉 */}
+    <div className="fade-up space-y-5">
+      {/* 1. 卷首人文排版：日期农历 + 衬线大标题 + 精密时钟 + 7 日横向圆轨条 + 胶囊快录 */}
       <section className="space-y-4 pt-1">
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
             <div className="th-label flex flex-wrap items-center gap-1.5">
-              <span>{formatZhDate(today)}</span>
-              {lunar && (
+              <span>{formatZhDate(selectedDate)}</span>
+              {isTodaySelected && lunar && (
                 <>
                   <span>·</span>
                   <span>{lunar}</span>
                 </>
+              )}
+              {!isTodaySelected && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate(today)}
+                  className="ml-1 rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-normal"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  回今天
+                </button>
               )}
             </div>
             <h1
               className="font-serif-editorial mt-1.5 text-[26px] font-semibold leading-tight sm:text-[34px]"
               style={{ color: 'var(--text)' }}
             >
-              {greeting}
+              {isTodaySelected ? greeting : `${formatShortDay(selectedDate).md} 回顾档案`}
             </h1>
           </div>
           <div className="shrink-0 text-right">
@@ -228,14 +282,87 @@ export const TodayPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 招牌黑边大圆角胶囊快录条（1 秒记今日任务） */}
+        {/* Behance Welbi 风格：7 日横向圆形日期轨道条 */}
+        <div
+          aria-label="近七日日期轨道"
+          className="grid grid-cols-7 gap-1.5 rounded-[22px] border p-2"
+          style={{
+            background: 'var(--surface)',
+            borderColor: 'var(--line)',
+            boxShadow: 'inset 0 1px 0 var(--glass-border)',
+          }}
+        >
+          {weekDays.map((dk) => {
+            const { wk } = formatShortDay(dk);
+            const dayNum = Number(dk.split('-')[2]);
+            const isSelected = dk === selectedDate;
+            const isTodayCell = dk === today;
+            const dot = getDayDot(dk);
+
+            return (
+              <button
+                key={dk}
+                type="button"
+                onClick={() => setSelectedDate(dk)}
+                aria-label={`${dk}${isTodayCell ? ' 今天' : ''}`}
+                aria-pressed={isSelected}
+                className="flex flex-col items-center gap-1 rounded-[16px] py-1.5 transition-all active:scale-95"
+                style={{
+                  background: isSelected ? 'var(--knob-bg)' : 'transparent',
+                  color: isSelected ? 'var(--knob-ink)' : 'var(--text)',
+                }}
+              >
+                <span
+                  className="text-[10px] font-medium"
+                  style={{
+                    color: isSelected
+                      ? 'color-mix(in srgb, var(--knob-ink) 72%, transparent)'
+                      : 'var(--muted)',
+                  }}
+                >
+                  {isTodayCell ? '今' : wk}
+                </span>
+                <span
+                  className="font-mono-index grid h-7 w-7 place-items-center rounded-full text-[13px] font-semibold"
+                  style={{
+                    border:
+                      isTodayCell && !isSelected
+                        ? '1.5px solid var(--accent)'
+                        : '1.5px solid transparent',
+                  }}
+                >
+                  {dayNum}
+                </span>
+                <span className="flex h-1.5 items-center justify-center">
+                  {dot !== 'none' && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{
+                        background:
+                          dot === 'full'
+                            ? isSelected
+                              ? '#9ce08b'
+                              : 'var(--ok)'
+                            : isSelected
+                              ? '#f3c49d'
+                              : 'var(--warn)',
+                      }}
+                    />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 招牌黑边大圆角胶囊快录条（1 秒记当日任务） */}
         <form onSubmit={handleQuickAddTask} className="th-input-pill">
           <Sparkles size={16} className="shrink-0" style={{ color: 'var(--accent)' }} />
           <input
             type="text"
             value={quickTask}
             onChange={(e) => setQuickTask(e.target.value)}
-            placeholder="写下今天最重要的一件事…"
+            placeholder={`写下${dayLabel}最重要的一件事…`}
           />
           <button type="submit" className="th-input-pill-submit">
             <span>加入清单</span>
@@ -256,12 +383,28 @@ export const TodayPage: React.FC = () => {
         </button>
       </section>
 
-      {/* 2. 水彩远山 4 枚典藏状态牌 + 手机端精密刻度尺 */}
+      {/* 2. 三层嵌套同心发光自律环（任务 / 饮水 / 运动 + 情绪光晕） */}
+      <section aria-label="当日综合自律进度环">
+        <ConcentricRings
+          taskPct={taskPercent}
+          waterPct={waterPercent}
+          workoutPct={workoutPercent}
+          doneTasks={doneCount}
+          totalTasks={totalCount}
+          waterMl={waterTotal}
+          workoutCount={doneWorkouts.length}
+          onTapTask={() => navigate('/plan')}
+          onTapWater={() => navigate('/discipline?tab=diet')}
+          onTapWorkout={() => navigate('/discipline?tab=workout')}
+        />
+      </section>
+
+      {/* 3. 水彩远山 + Sip 流动液面 4 枚典藏状态牌 + 手机端精密刻度尺 */}
       <section aria-label="今日核心状态牌">
         <CollectorCardDeck cards={collectorCards} />
       </section>
 
-      {/* 3. 招牌旋钮胶囊快捷操作行（手机可横滑，大拇指一步直达） */}
+      {/* 4. 招牌旋钮胶囊快捷操作行（手机可横滑，大拇指一步直达） */}
       <section className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:flex-wrap sm:px-0">
         <button
           type="button"
@@ -300,15 +443,17 @@ export const TodayPage: React.FC = () => {
         )}
       </section>
 
-      {/* 4. 下半区：今日待办精装列表 + 重要日倒计时 */}
+      {/* 5. 下半区：当日待办精装列表 + 重要日倒计时 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* 今日待办 */}
+        {/* 当日待办 */}
         <section className="card p-5 lg:col-span-7">
           <div className="mb-4 flex items-end justify-between gap-2">
             <div>
-              <div className="th-label">TODAY · CHECKLIST</div>
+              <div className="th-label">
+                {isTodaySelected ? 'TODAY' : selectedDate} · CHECKLIST
+              </div>
               <h2 className="font-serif-editorial mt-0.5 text-[20px] font-semibold" style={{ color: 'var(--text)' }}>
-                今日待办
+                {dayLabel}待办
               </h2>
             </div>
             <Link
@@ -326,7 +471,7 @@ export const TodayPage: React.FC = () => {
               className="rounded-[18px] border border-dashed py-8 text-center text-[13px]"
               style={{ borderColor: 'var(--line-strong)', color: 'var(--muted)' }}
             >
-              今天还没有待办，在顶部黑边胶囊输入即可秒加，或点「AI 留白排程」。
+              {dayLabel}还没有待办，在顶部黑边胶囊输入即可秒加，或点「AI 留白排程」。
             </div>
           ) : (
             <ul className="space-y-2">
@@ -363,9 +508,15 @@ export const TodayPage: React.FC = () => {
                       {t.title}
                     </div>
                     {t.timeSlot && (
-                      <div className="font-mono-index mt-0.5 text-[11px]" style={{ color: 'var(--muted)' }}>
+                      <span
+                        className="font-mono-index mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                        style={{
+                          background: 'var(--knob-bg)',
+                          color: 'var(--knob-ink)',
+                        }}
+                      >
                         {t.timeSlot}
-                      </div>
+                      </span>
                     )}
                   </div>
                   <span className="font-mono-index text-[10.5px]" style={{ color: 'var(--muted)' }}>
