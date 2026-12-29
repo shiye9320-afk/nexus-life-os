@@ -16,6 +16,7 @@ import {
 } from '../lib/date';
 import type { TaskItem, UserTargets } from '../types/models';
 import { WeekPlanner } from '../components/WeekPlanner';
+import { WaterWaveFill } from '../components/WaterWaveFill';
 import { showToast } from '../lib/toast';
 
 /** 从 timeSlot 提取标准 HH:mm 排序键（无时间排在末尾） */
@@ -500,24 +501,18 @@ export const TodayPage: React.FC = () => {
           </div>
         </button>
 
-        {/* 02 饮水（电光蓝动态阶梯水位 + 点击直接 +250ml） */}
+        {/* 02 饮水（双层无缝流动正弦波浪水位 + 点击直接 +250ml） */}
         <button
           type="button"
           onClick={() => handleAddWater(250)}
           className="nb-btn relative flex flex-col items-stretch justify-between overflow-hidden p-3.5 text-left"
           style={{ background: 'var(--surface)', color: 'var(--text)' }}
         >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-500"
-            style={{
-              height: `${waterTotal > 0 ? Math.max(14, waterPercent) : 0}%`,
-              background: 'rgba(26, 86, 255, 0.16)',
-              borderTop: waterTotal > 0 ? '2.5px solid #1a56ff' : 'none',
-            }}
-          >
-            {waterTotal > 0 && <div className="nb-water-crest" />}
-          </div>
+          <WaterWaveFill
+            percent={waterTotal > 0 ? Math.max(22, waterPercent) : 0}
+            valueKey={waterTotal}
+            waveHeight={18}
+          />
           <div className="relative z-10 flex items-center justify-between gap-1">
             <span className="nb-tag bg-[#1a56ff] text-white">02 饮水</span>
             <span className="font-mono-index text-[10.5px] font-black" style={{ color: 'var(--secondary)' }}>

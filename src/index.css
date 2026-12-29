@@ -40,6 +40,10 @@
 
   --secondary: #1a56ff;
   --secondary-soft: rgba(26, 86, 255, 0.12);
+  --water-body: rgba(26, 86, 255, 0.18);
+  --water-back: rgba(26, 86, 255, 0.10);
+  --water-line: #1a56ff;
+  --water-line-soft: rgba(26, 86, 255, 0.42);
   --ok: #00a854;
   --warn: #d49600;
   --danger: #ff2e2e;
@@ -88,6 +92,10 @@
 
   --secondary: #1a56ff;
   --secondary-soft: rgba(26, 86, 255, 0.12);
+  --water-body: rgba(26, 86, 255, 0.18);
+  --water-back: rgba(26, 86, 255, 0.10);
+  --water-line: #1a56ff;
+  --water-line-soft: rgba(26, 86, 255, 0.42);
   --ok: #169c53;
   --warn: #c78b00;
   --danger: #ff382e;
@@ -136,6 +144,10 @@
 
   --secondary: #4e86ff;
   --secondary-soft: rgba(78, 134, 255, 0.2);
+  --water-body: rgba(59, 130, 255, 0.26);
+  --water-back: rgba(59, 130, 255, 0.14);
+  --water-line: #5c96ff;
+  --water-line-soft: rgba(92, 150, 255, 0.48);
   --ok: #22d37c;
   --warn: #ffe600;
   --danger: #ff4d4d;
@@ -487,28 +499,83 @@ body.nexus-intro .nb-stagger-6 { animation-delay: 0.27s; }
   background: currentColor;
 }
 
-/* 8. 饮水动态水位顶部涌浪细条动画 */
-@keyframes nbWaterShimmer {
+/* 8. 饮水双层无缝流动正弦波浪与清凉微气泡动效 */
+@keyframes nbWaveFlowLeft {
   0% {
-    background-position: 0 0;
+    transform: translate3d(0, 0, 0);
   }
   100% {
-    background-position: 32px 0;
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
-.nb-water-crest {
-  height: 4px;
-  width: 100%;
-  background-image: repeating-linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.85) 0 10px,
-    rgba(255, 230, 0, 0.9) 10px 16px,
-    rgba(255, 255, 255, 0.25) 16px 32px
-  );
-  background-size: 32px 4px;
-  animation: nbWaterShimmer 1.4s linear infinite;
+@keyframes nbWaveFlowRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
 }
+
+.nb-wave-track-front {
+  animation: nbWaveFlowLeft 3.1s linear infinite;
+  will-change: transform;
+}
+
+.nb-wave-track-back {
+  animation: nbWaveFlowRight 5.2s linear infinite;
+  will-change: transform;
+}
+
+@keyframes nbWaveSurge {
+  0% {
+    transform: translateY(0) scaleY(1);
+  }
+  28% {
+    transform: translateY(-4px) scaleY(1.06);
+  }
+  62% {
+    transform: translateY(2px) scaleY(0.97);
+  }
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.nb-wave-surge {
+  transform-origin: bottom center;
+  animation: nbWaveSurge 0.65s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+@keyframes nbBubbleRise {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+  }
+  85% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(4px, -36px, 0) scale(1.05);
+    opacity: 0;
+  }
+}
+
+.nb-water-bubble {
+  position: absolute;
+  bottom: 4px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--water-line);
+  background: rgba(255, 255, 255, 0.65);
+  animation: nbBubbleRise 3.4s ease-in infinite;
+}
+.nb-wb-1 { left: 18%; width: 5px; height: 5px; animation-delay: 0s; animation-duration: 3.1s; }
+.nb-wb-2 { left: 54%; width: 4px; height: 4px; animation-delay: 1.2s; animation-duration: 3.8s; }
+.nb-wb-3 { left: 80%; width: 6px; height: 6px; animation-delay: 2.1s; animation-duration: 3.4s; }
 
 /* 9. 品牌表盘互动快旋与底栏图标弹性反馈 */
 @keyframes nbDialSpin {
@@ -608,7 +675,10 @@ body.nexus-intro .nb-stagger-6 { animation-delay: 0.27s; }
   .nb-page-enter,
   .nb-sec-tick,
   .nb-live-dot::before,
-  .nb-water-crest,
+  .nb-wave-track-front,
+  .nb-wave-track-back,
+  .nb-wave-surge,
+  .nb-water-bubble,
   .nb-dial-spin,
   .nb-nav-icon-lamp.is-lit,
   .nb-nav-anim-sun,

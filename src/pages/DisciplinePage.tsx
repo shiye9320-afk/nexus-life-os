@@ -6,6 +6,7 @@ import { db, DEFAULT_TARGETS, QUICK_FOODS, WORKOUT_PRESETS } from '../lib/db';
 import { formatShortDay, nowTimeStr, recentDateKeys, toDateKey, uid } from '../lib/date';
 import type { BodyPart, MealType, UserTargets } from '../types/models';
 import { showToast } from '../lib/toast';
+import { WaterWaveFill } from '../components/WaterWaveFill';
 
 type SubTab = 'diet' | 'workout';
 
@@ -203,16 +204,12 @@ export const DisciplinePage: React.FC = () => {
       {/* ================= 子 Tab 1: 饮食与喝水 ================= */}
       {tab === 'diet' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* 饮水节律硬边大卡（带电光蓝实时上涨水位背景） */}
+          {/* 饮水节律硬边大卡（双层无缝流动波浪水位背景） */}
           <section className="nb-box relative overflow-hidden p-5 lg:col-span-6">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-500"
-              style={{
-                height: `${todayWaterTotal > 0 ? Math.max(8, waterPct * 0.42) : 0}%`,
-                background: 'rgba(26, 86, 255, 0.1)',
-                borderTop: todayWaterTotal > 0 ? '2.5px solid #1a56ff' : 'none',
-              }}
+            <WaterWaveFill
+              percent={todayWaterTotal > 0 ? Math.max(14, waterPct * 0.48) : 0}
+              valueKey={todayWaterTotal}
+              waveHeight={22}
             />
 
             <div className="relative z-10 space-y-4">
