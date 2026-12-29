@@ -3,11 +3,11 @@
  * - 离线可用 + 后台静默更新静态资源
  * - 本地通知采用纯白单色 badge-96.png，点击可精准跳转至对应 Hash 路由
  */
-const CACHE = 'nexus-life-os-v8';
+const CACHE = 'nexus-life-os-v9';
 const SHELL = [
   './',
   './index.html',
-  './manifest.webmanifest?v=6',
+  './manifest.webmanifest?v=9',
   './icons/favicon-64.png?v=6',
   './icons/icon-192.png?v=6',
   './icons/badge-96.png',
@@ -72,7 +72,7 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'nexus-notify') {
-    const title = data.title || 'NEXUS 提醒';
+    const title = data.title || 'Roseonly💐 提醒';
     const body = data.body || '打开工作台，推进今天的重点任务吧。';
     const route = data.route || './#/plan';
     event.waitUntil(

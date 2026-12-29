@@ -333,13 +333,13 @@ export const MePage: React.FC = () => {
 
   const handleExportJson = async () => {
     const json = await exportFullBackupJson();
-    triggerDownload(`nexus-life-os-backup-${today}.json`, json, 'application/json;charset=utf-8');
+    triggerDownload(`roseonly-backup-${today}.json`, json, 'application/json;charset=utf-8');
     showToast('JSON 全量备份已导出');
   };
 
   const handleExportCsv = async () => {
     const csv = await exportSummaryCsv();
-    triggerDownload(`nexus-life-os-summary-${today}.csv`, csv, 'text/csv;charset=utf-8');
+    triggerDownload(`roseonly-summary-${today}.csv`, csv, 'text/csv;charset=utf-8');
     showToast('CSV 汇总表格已导出');
   };
 
@@ -372,13 +372,13 @@ export const MePage: React.FC = () => {
     if (reg?.active) {
       reg.active.postMessage({
         type: 'nexus-notify',
-        title: 'NEXUS 提醒已就绪',
+        title: 'Roseonly💐 提醒已就绪',
         body: '采用单色透明底角标 badge-96.png，点击将直达今日时间轴。',
         route: './#/plan',
       });
       showToast('测试通知已发送');
     } else {
-      new Notification('NEXUS 提醒已就绪', {
+      new Notification('Roseonly💐 提醒已就绪', {
         body: '本地测试通知正常触发。',
         icon: './icons/icon-192.png',
       });

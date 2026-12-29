@@ -3,21 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>NEXUS · 个人自律与复盘工作台</title>
+    <title>Roseonly💐 · 个人自律与复盘工作台</title>
     <meta
       name="description"
-      content="NEXUS · 个人自律与复盘工作台：实时时钟与此刻任务、Week Planner 周历、3D 聚焦全天时间轴、AI 空档排程、饮水运动饮食自律与每日 3 分钟复盘，全部数据保留在本机。"
+      content="Roseonly💐 · 个人自律与复盘工作台：实时时钟与此刻任务、Week Planner 周历、3D 聚焦全天时间轴、AI 空档排程、饮水运动饮食自律与每日 3 分钟复盘，全部数据保留在本机。"
     />
     <meta name="color-scheme" content="light dark" />
     <meta id="theme-color-meta" name="theme-color" content="#ffffff" />
-    <link rel="manifest" href="./manifest.webmanifest?v=6" />
+    <link rel="manifest" href="./manifest.webmanifest?v=9" />
     <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png?v=6" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=6" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=6" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta id="apple-status-bar-meta" name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="NEXUS" />
+    <meta name="apple-mobile-web-app-title" content="Roseonly💐" />
     <meta name="format-detection" content="telephone=no" />
 
     <!-- 首帧 0ms 同步主题初始化脚本：防止白屏/暗夜闪烁 -->
@@ -290,47 +290,50 @@
         to { stroke-dashoffset: 0; }
       }
 
-      /* 逐字机械翻牌品牌标 NEXUS ■ */
+      /* 逐字机械翻牌品牌标 Roseonly💐 */
       .nb-wordmark {
         display: flex;
         align-items: center;
-        gap: 3px;
+        gap: 1.5px;
         overflow: hidden;
-        padding: 4px 2px;
+        padding: 6px 4px;
       }
       .nb-char {
         display: inline-block;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
-        font-size: 34px;
+        font-size: 32px;
         font-weight: 900;
-        letter-spacing: 0.06em;
-        line-height: 1;
+        letter-spacing: 0.02em;
+        line-height: 1.05;
         color: var(--boot-ink);
         transform: translateY(115%);
         opacity: 0;
-        animation: nbCharFlip 0.44s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+        animation: nbCharFlip 0.42s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
       }
-      .nb-char:nth-child(1) { animation-delay: 0.18s; }
-      .nb-char:nth-child(2) { animation-delay: 0.23s; }
-      .nb-char:nth-child(3) { animation-delay: 0.28s; }
-      .nb-char:nth-child(4) { animation-delay: 0.33s; }
-      .nb-char:nth-child(5) { animation-delay: 0.38s; }
-      .nb-dot-sq {
+      .nb-char:nth-child(1) { animation-delay: 0.14s; }
+      .nb-char:nth-child(2) { animation-delay: 0.18s; }
+      .nb-char:nth-child(3) { animation-delay: 0.22s; }
+      .nb-char:nth-child(4) { animation-delay: 0.26s; }
+      .nb-char:nth-child(5) { animation-delay: 0.30s; }
+      .nb-char:nth-child(6) { animation-delay: 0.34s; }
+      .nb-char:nth-child(7) { animation-delay: 0.38s; }
+      .nb-char:nth-child(8) { animation-delay: 0.42s; }
+      .nb-bouquet {
         display: inline-block;
-        width: 14px;
-        height: 14px;
         margin-left: 5px;
-        background: #ff2e2e;
-        border: 3px solid var(--boot-ink);
-        transform: scale(0) rotate(90deg);
+        font-size: 27px;
+        line-height: 1;
+        transform: scale(0) rotate(-28deg);
         opacity: 0;
-        animation: nbDotBang 0.42s cubic-bezier(0.34, 1.65, 0.64, 1) 0.46s forwards;
+        animation: nbBouquetBloom 0.5s cubic-bezier(0.34, 1.65, 0.64, 1) 0.46s forwards;
       }
       @keyframes nbCharFlip {
         to { transform: translateY(0); opacity: 1; }
       }
-      @keyframes nbDotBang {
-        to { transform: scale(1) rotate(0deg); opacity: 1; }
+      @keyframes nbBouquetBloom {
+        0% { transform: scale(0) rotate(-28deg); opacity: 0; }
+        70% { transform: scale(1.18) rotate(10deg); opacity: 1; }
+        100% { transform: scale(1) rotate(0deg); opacity: 1; }
       }
 
       /* 实时时间遥测状态行 */
@@ -486,13 +489,16 @@
           </div>
         </div>
 
-        <div class="nb-wordmark" aria-label="NEXUS">
-          <span class="nb-char">N</span>
-          <span class="nb-char">E</span>
-          <span class="nb-char">X</span>
-          <span class="nb-char">U</span>
-          <span class="nb-char">S</span>
-          <span class="nb-dot-sq"></span>
+        <div class="nb-wordmark" aria-label="Roseonly💐">
+          <span class="nb-char">R</span>
+          <span class="nb-char">o</span>
+          <span class="nb-char">s</span>
+          <span class="nb-char">e</span>
+          <span class="nb-char">o</span>
+          <span class="nb-char">n</span>
+          <span class="nb-char">l</span>
+          <span class="nb-char">y</span>
+          <span class="nb-bouquet">💐</span>
         </div>
 
         <div id="nb-boot-clock" class="nb-telemetry">SYNCING RHYTHM · LIVE</div>

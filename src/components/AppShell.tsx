@@ -104,14 +104,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           className="group mb-6 flex cursor-pointer items-center px-1 text-left transition-transform active:scale-95"
         >
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-display text-[24px] font-black leading-none tracking-tight">
-                NEXUS
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
+              <span className="font-display text-[23px] font-black leading-none tracking-tight">
+                Roseonly
               </span>
               <span
                 key={dialSpinTick}
-                className={`inline-block h-3.5 w-3.5 border-2 border-[var(--border-ink)] bg-[#ff2e2e] transition-transform duration-200 group-hover:scale-125 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
-              />
+                className={`inline-block text-[20px] leading-none transition-transform duration-200 group-hover:scale-125 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
+              >
+                💐
+              </span>
             </div>
             <div className="th-label mt-1.5 !text-[9.5px]">LIFE OS · BRUTAL</div>
           </div>
@@ -205,15 +207,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           onClick={handleBrandClick}
           aria-label={location.pathname === '/' ? '重播瑞士表盘开机动画' : '返回今日首页'}
           title={location.pathname === '/' ? '点我重播开机秀' : '返回今日'}
-          className="group flex cursor-pointer items-center gap-1.5 transition-transform active:scale-95"
+          className="group flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap transition-transform active:scale-95"
         >
-          <span className="font-display text-[22px] font-black leading-none tracking-tight">
-            NEXUS
+          <span className="font-display text-[21px] font-black leading-none tracking-tight">
+            Roseonly
           </span>
           <span
             key={dialSpinTick}
-            className={`inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e] transition-transform duration-200 group-hover:scale-125 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
-          />
+            className={`inline-block text-[18px] leading-none transition-transform duration-200 group-hover:scale-125 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
+          >
+            💐
+          </span>
         </button>
 
         <div className="flex items-center gap-2">
