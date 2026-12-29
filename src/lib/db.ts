@@ -113,51 +113,395 @@ export const QUICK_FOODS: Array<{ name: string; calories: number }> = [
   { name: '牛排 / 虾仁高蛋白餐', calories: 450 },
 ];
 
-/** 科学分部位运动跟练模板（支持一键跳转 B 站搜对应教程 + 真持久化打卡） */
-export const WORKOUT_PRESETS: Record<
-  BodyPart,
+/** 每周健身训练总目标与核心执行原则 */
+export const FITNESS_GOAL_TEXT =
+  '减脂保肌 · 增加肌肉量 · 重点强化上胸 · 练出清晰腹肌';
+
+export const FITNESS_CORE_PRINCIPLE =
+  '长期稳定执行，循序渐进提高训练表现，兼顾肌肉增长、体脂控制和身体恢复。';
+
+export const TRAINING_PRINCIPLES: string[] = [
+  '每次训练约 50–70 分钟。',
+  '复合动作保留 1–3 次余力（RIR），不要每组力竭。',
+  '孤立动作保留 1–2 次余力（RIR）。',
+  '复合动作组间休息 90–120 秒，孤立动作休息 60–90 秒。',
+  '渐进式负荷：先增加次数，再逐步增加重量。',
+  '每次记录动作、重量、次数和剩余次数（RIR）。',
+  '周一优先强化上胸，周三重点发展肩部中束和后束。',
+  '腿部训练不安排专门的小腿增肌动作。',
+];
+
+export type ExerciseKind = 'compound' | 'isolation' | 'core' | 'recovery';
+
+export interface FitnessExercise {
+  title: string;
+  sets: number;
+  prescription: string;
+  kind: ExerciseKind;
+  restSec: number;
+  rirTip: string;
+  estMin: number;
+  bodyPart: BodyPart;
+}
+
+export interface FitnessDayPlan {
+  /** 1=周一 ... 7=周日 */
+  dayIndex: number;
+  shortLabel: string;
+  shortTag: string;
+  title: string;
+  subtitle: string;
+  mode: 'train' | 'active_rest' | 'full_rest';
+  estDuration: string;
+  tip?: string;
+  exercises: FitnessExercise[];
+}
+
+/** 定制周一至周日 7 天健身分化训练计划（无外链，纯本机 RIR 与负荷打卡） */
+export const WEEKLY_FITNESS_PLAN: FitnessDayPlan[] = [
   {
-    label: string;
-    items: Array<{ title: string; durationMin: number; bilibiliKeyword: string }>;
-  }
-> = {
-  fullbody: {
-    label: '全身燃脂',
-    items: [
-      { title: '15分钟低冲击全身燃脂操', durationMin: 15, bilibiliKeyword: '15分钟 无跳跃 全身燃脂' },
-      { title: '帕梅拉 20分钟高效有氧', durationMin: 20, bilibiliKeyword: '帕梅拉 20分钟 有氧燃脂' },
-      { title: '户外慢跑 / 快走 30分钟', durationMin: 30, bilibiliKeyword: '慢跑 正确跑姿 新手' },
+    dayIndex: 1,
+    shortLabel: '周一',
+    shortTag: '胸',
+    title: '胸部训练（上胸重点）',
+    subtitle: '优先强化上胸，兼顾整体胸肌厚度与夹胸收缩',
+    mode: 'train',
+    estDuration: '50–70 分钟',
+    tip: '上胸动作排在最前体能充沛时完成，卧推保留 1–3 次余力。',
+    exercises: [
+      {
+        title: '上斜杠铃卧推',
+        sets: 3,
+        prescription: '3组 × 6–10次',
+        kind: 'compound',
+        restSec: 120,
+        rirTip: 'RIR 1–3',
+        estMin: 16,
+        bodyPart: 'upper',
+      },
+      {
+        title: '上斜哑铃卧推',
+        sets: 3,
+        prescription: '3组 × 8–12次',
+        kind: 'compound',
+        restSec: 90,
+        rirTip: 'RIR 1–3',
+        estMin: 14,
+        bodyPart: 'upper',
+      },
+      {
+        title: '平板杠铃卧推',
+        sets: 3,
+        prescription: '3组 × 8–10次',
+        kind: 'compound',
+        restSec: 120,
+        rirTip: 'RIR 1–3',
+        estMin: 16,
+        bodyPart: 'upper',
+      },
+      {
+        title: '绳索夹胸',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'isolation',
+        restSec: 75,
+        rirTip: 'RIR 1–2',
+        estMin: 12,
+        bodyPart: 'upper',
+      },
     ],
   },
-  core: {
-    label: '核心塑形',
-    items: [
-      { title: '10分钟高效核心马甲线', durationMin: 10, bilibiliKeyword: '10分钟 核心训练 马甲线' },
-      { title: '平板支撑组合（3组×60秒）', durationMin: 8, bilibiliKeyword: '平板支撑 正确姿势 核心' },
+  {
+    dayIndex: 2,
+    shortLabel: '周二',
+    shortTag: '背+二头',
+    title: '背部＋二头',
+    subtitle: '背部宽度与厚度均衡推进，收尾强化后束与肱二头',
+    mode: 'train',
+    estDuration: '55–70 分钟',
+    exercises: [
+      {
+        title: '高位下拉',
+        sets: 3,
+        prescription: '3组 × 8–12次',
+        kind: 'compound',
+        restSec: 90,
+        rirTip: 'RIR 1–3',
+        estMin: 14,
+        bodyPart: 'upper',
+      },
+      {
+        title: '坐姿划船',
+        sets: 3,
+        prescription: '3组 × 10–12次',
+        kind: 'compound',
+        restSec: 90,
+        rirTip: 'RIR 1–3',
+        estMin: 14,
+        bodyPart: 'upper',
+      },
+      {
+        title: '器械划船',
+        sets: 2,
+        prescription: '2组 × 10–12次',
+        kind: 'compound',
+        restSec: 90,
+        rirTip: 'RIR 1–3',
+        estMin: 10,
+        bodyPart: 'upper',
+      },
+      {
+        title: '绳索面拉',
+        sets: 2,
+        prescription: '2组 × 12–15次',
+        kind: 'isolation',
+        restSec: 60,
+        rirTip: 'RIR 1–2',
+        estMin: 9,
+        bodyPart: 'upper',
+      },
+      {
+        title: 'EZ杠弯举',
+        sets: 3,
+        prescription: '3组 × 10–12次',
+        kind: 'isolation',
+        restSec: 75,
+        rirTip: 'RIR 1–2',
+        estMin: 12,
+        bodyPart: 'upper',
+      },
     ],
   },
-  upper: {
-    label: '肩背体态',
-    items: [
-      { title: '10分钟改善圆肩驼背天鹅臂', durationMin: 10, bilibiliKeyword: '改善圆肩驼背 开肩美背 10分钟' },
-      { title: '哑铃 / 俯卧撑上肢力量', durationMin: 15, bilibiliKeyword: '居家 上肢力量 俯卧撑 哑铃' },
+  {
+    dayIndex: 3,
+    shortLabel: '周三',
+    shortTag: '肩+三头',
+    title: '肩部＋三头',
+    subtitle: '重点发展肩部中束和后束，搭配三头肌长头与外侧头',
+    mode: 'train',
+    estDuration: '50–65 分钟',
+    tip: '中束侧平举与后束反向飞鸟控制节奏，避免借力耸肩。',
+    exercises: [
+      {
+        title: '坐姿哑铃肩推',
+        sets: 3,
+        prescription: '3组 × 8–10次',
+        kind: 'compound',
+        restSec: 105,
+        rirTip: 'RIR 1–3',
+        estMin: 15,
+        bodyPart: 'upper',
+      },
+      {
+        title: '哑铃侧平举',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'isolation',
+        restSec: 60,
+        rirTip: 'RIR 1–2',
+        estMin: 11,
+        bodyPart: 'upper',
+      },
+      {
+        title: '反向飞鸟',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'isolation',
+        restSec: 60,
+        rirTip: 'RIR 1–2',
+        estMin: 11,
+        bodyPart: 'upper',
+      },
+      {
+        title: '绳索三头下压',
+        sets: 3,
+        prescription: '3组 × 10–12次',
+        kind: 'isolation',
+        restSec: 75,
+        rirTip: 'RIR 1–2',
+        estMin: 11,
+        bodyPart: 'upper',
+      },
+      {
+        title: '过顶绳索臂屈伸',
+        sets: 2,
+        prescription: '2组 × 12次',
+        kind: 'isolation',
+        restSec: 60,
+        rirTip: 'RIR 1–2',
+        estMin: 9,
+        bodyPart: 'upper',
+      },
     ],
   },
-  lower: {
-    label: '臀腿力量',
-    items: [
-      { title: '15分钟徒手深蹲臀腿塑形', durationMin: 15, bilibiliKeyword: '15分钟 徒手 臀腿训练' },
-      { title: '睡前 10分钟瘦腿拉伸', durationMin: 10, bilibiliKeyword: '睡前 瘦腿 拉伸 10分钟' },
+  {
+    dayIndex: 4,
+    shortLabel: '周四',
+    shortTag: '休',
+    title: '主动休息与恢复',
+    subtitle: '轻松散步、适当拉伸，保证睡眠和恢复',
+    mode: 'active_rest',
+    estDuration: '20–30 分钟轻恢复',
+    tip: '肌肉在休息和深睡中生长，今天不进行高强度阻力训练。',
+    exercises: [
+      {
+        title: '轻松散步恢复',
+        sets: 1,
+        prescription: '20–30 分钟轻松步速',
+        kind: 'recovery',
+        restSec: 60,
+        rirTip: '低心率放松',
+        estMin: 25,
+        bodyPart: 'stretch',
+      },
+      {
+        title: '全身适当拉伸放松',
+        sets: 1,
+        prescription: '10–15 分钟胸背肩髋拉伸',
+        kind: 'recovery',
+        restSec: 60,
+        rirTip: '舒展无痛',
+        estMin: 15,
+        bodyPart: 'stretch',
+      },
+      {
+        title: '保证充足睡眠恢复',
+        sets: 1,
+        prescription: '7.5–8.5 小时高质量睡眠',
+        kind: 'recovery',
+        restSec: 60,
+        rirTip: '早睡修复',
+        estMin: 10,
+        bodyPart: 'stretch',
+      },
     ],
   },
-  stretch: {
-    label: '拉伸放松',
-    items: [
-      { title: '久坐族肩颈腰背放松操', durationMin: 10, bilibiliKeyword: '久坐 肩颈放松 腰背拉伸' },
-      { title: '睡前助眠全身阴瑜伽', durationMin: 15, bilibiliKeyword: '睡前 助眠 拉伸 瑜伽' },
+  {
+    dayIndex: 5,
+    shortLabel: '周五',
+    shortTag: '腿',
+    title: '腿部训练',
+    subtitle: '聚焦股四头、腘绳肌与臀大肌（不安排专门小腿增肌）',
+    mode: 'train',
+    estDuration: '50–65 分钟',
+    tip: '腿部不安排专门小腿增肌动作，复合下肢动作注意核心收紧与呼吸。',
+    exercises: [
+      {
+        title: '高脚杯深蹲',
+        sets: 3,
+        prescription: '3组 × 10–12次',
+        kind: 'compound',
+        restSec: 120,
+        rirTip: 'RIR 1–3',
+        estMin: 16,
+        bodyPart: 'lower',
+      },
+      {
+        title: '哑铃罗马尼亚硬拉',
+        sets: 3,
+        prescription: '3组 × 10–12次',
+        kind: 'compound',
+        restSec: 120,
+        rirTip: 'RIR 1–3',
+        estMin: 16,
+        bodyPart: 'lower',
+      },
+      {
+        title: '腿弯举',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'isolation',
+        restSec: 75,
+        rirTip: 'RIR 1–2',
+        estMin: 12,
+        bodyPart: 'lower',
+      },
+      {
+        title: '臀桥',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'compound',
+        restSec: 90,
+        rirTip: 'RIR 1–2',
+        estMin: 12,
+        bodyPart: 'lower',
+      },
     ],
   },
-};
+  {
+    dayIndex: 6,
+    shortLabel: '周六',
+    shortTag: '核心',
+    title: '核心训练（腹肌重点）',
+    subtitle: '负重卷腹 + 下腹控制 + 抗伸展与侧链稳定，雕琢清晰腹肌',
+    mode: 'train',
+    estDuration: '40–55 分钟',
+    tip: '卷腹动作注重脊柱逐节卷曲与呼气收缩，避免髋屈肌过度代偿。',
+    exercises: [
+      {
+        title: '绳索卷腹',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'core',
+        restSec: 75,
+        rirTip: 'RIR 1–2',
+        estMin: 12,
+        bodyPart: 'core',
+      },
+      {
+        title: '反向卷腹',
+        sets: 3,
+        prescription: '3组 × 12–15次',
+        kind: 'core',
+        restSec: 60,
+        rirTip: 'RIR 1–2',
+        estMin: 10,
+        bodyPart: 'core',
+      },
+      {
+        title: '悬垂举膝',
+        sets: 3,
+        prescription: '3组 × 10–12次',
+        kind: 'core',
+        restSec: 75,
+        rirTip: 'RIR 1–2',
+        estMin: 11,
+        bodyPart: 'core',
+      },
+      {
+        title: '平板支撑',
+        sets: 3,
+        prescription: '3组 × 30–60秒',
+        kind: 'core',
+        restSec: 60,
+        rirTip: '保持骨盆中立',
+        estMin: 10,
+        bodyPart: 'core',
+      },
+      {
+        title: '侧平板支撑',
+        sets: 2,
+        prescription: '2组 × 每侧30–45秒',
+        kind: 'core',
+        restSec: 60,
+        rirTip: '双侧均衡稳定',
+        estMin: 8,
+        bodyPart: 'core',
+      },
+    ],
+  },
+  {
+    dayIndex: 7,
+    shortLabel: '周日',
+    shortTag: '复盘休',
+    title: '完全休息与周复盘',
+    subtitle: '记录体重、腰围和训练表现，复盘本周训练情况',
+    mode: 'full_rest',
+    estDuration: '完全恢复',
+    tip: '固定清晨空腹记录体重与腰围，结合本周重量/次数增长微调下周负荷。',
+    exercises: [],
+  },
+];
 
 export const EXPENSE_CATEGORIES = [
   { name: '餐饮', emoji: '🍜' },

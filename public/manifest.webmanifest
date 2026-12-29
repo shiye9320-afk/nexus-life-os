@@ -37,7 +37,7 @@
     {
       "name": "身体自律",
       "short_name": "自律",
-      "description": "喝水动态水位、饮食热量与运动跟练打卡",
+      "description": "喝水流动水位、饮食热量与 7 天力量健身课表打卡",
       "url": "./#/discipline",
       "icons": [{ "src": "icons/shortcut-discipline.png?v=6", "sizes": "192x192", "type": "image/png" }]
     },

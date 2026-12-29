@@ -557,7 +557,7 @@ export const TodayPage: React.FC = () => {
             <span className="ml-0.5 text-[12px] font-bold">min</span>
           </div>
           <div className="mt-1.5 text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
-            去打卡或 B 站跟练 →
+            进入今日健身课表 →
           </div>
         </button>
 

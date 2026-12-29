@@ -70,9 +70,27 @@ export interface WorkoutLogItem {
   bodyPart: BodyPart;
   title: string;
   durationMin: number;
-  bilibiliKeyword?: string;
+  /** 本次记录重量（如 60kg / 20kg×2） */
+  weightKg?: string;
+  /** 实做次数或时长（如 10,9,8 / 45s） */
+  repsText?: string;
+  /** 剩余次数 RIR（如 2 / 1-2） */
+  rir?: string;
+  /** 已完成组数 */
+  setsDone?: number;
+  /** 动作备注 */
+  note?: string;
   done: boolean;
   createdAt: string;
+}
+
+/** 周日或日常体测记录（体重 / 腰围 / 本周训练表现） */
+export interface BodyMetricRecord {
+  date: string;
+  weightKg?: string;
+  waistCm?: string;
+  note?: string;
+  updatedAt: string;
 }
 
 export type TxType = 'expense' | 'income';

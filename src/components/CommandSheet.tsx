@@ -94,7 +94,7 @@ export const CommandSheet: React.FC<CommandSheetProps> = ({ open, onClose }) => 
       },
     },
     {
-      label: '去运动打卡跟练',
+      label: '进入今日健身课表',
       hint: 'WORKOUT',
       Icon: Flame,
       badgeBg: '#ffe600',
