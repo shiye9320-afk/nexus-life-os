@@ -6,10 +6,10 @@
     <title>NEXUS · 个人自律与复盘工作台</title>
     <meta
       name="description"
-      content="NEXUS · 个人自律与复盘工作台：今日典藏状态牌、AI 留白计划、饮食喝水、运动打卡、预算记账、快速记录与每日复盘，数据全部保留在本机。"
+      content="NEXUS · 个人自律与复盘工作台：实时时钟与此刻任务、Week Planner 周历、3D 聚焦全天时间轴、AI 空档排程、饮水运动饮食自律与每日 3 分钟复盘，全部数据保留在本机。"
     />
     <meta name="color-scheme" content="light dark" />
-    <meta id="theme-color-meta" name="theme-color" content="#f6f1e9" />
+    <meta id="theme-color-meta" name="theme-color" content="#ffffff" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
@@ -19,11 +19,11 @@
     <meta id="apple-status-bar-meta" name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="NEXUS" />
     <meta name="format-detection" content="telephone=no" />
-    <!-- 首帧 0ms 同步主题初始化脚本：彻底消除暗色模式冷启动白屏闪烁 -->
+    <!-- 首帧 0ms 同步主题初始化脚本：默认方案 A 包豪斯纯白，切换暗夜零闪屏 -->
     <script>
       (function () {
-        var COLORS = { paper: '#f6f1e9', matcha: '#f5f4ec', dark: '#0a0806' };
-        var pref = 'system';
+        var COLORS = { paper: '#ffffff', matcha: '#f4f3ec', dark: '#0b0b0b' };
+        var pref = 'paper';
         var lightSkin = 'paper';
         try {
           var saved = localStorage.getItem('nexus-os-theme');

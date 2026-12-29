@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Sparkles,
@@ -11,6 +11,9 @@ import {
   Loader2,
   FileSpreadsheet,
   MonitorSmartphone,
+  Sun,
+  Grid3X3,
+  Moon,
 } from 'lucide-react';
 import {
   AI_PROVIDER_PRESETS,
@@ -35,7 +38,7 @@ import { testAiConnection } from '../lib/ai';
 import { formatShortDay, recentDateKeys, toDateKey } from '../lib/date';
 import type { AiConfig, LightSkin, ResolvedTheme, ThemePreference, UserTargets } from '../types/models';
 import { FineBarWaveChart } from '../components/FineBarWaveChart';
-import { LumenSkinSlider } from '../components/LumenSkinSlider';
+import { StreakFlameCard } from '../components/StreakFlameCard';
 import { showToast } from '../lib/toast';
 
 /** 格式化环比微章文本与语义方向 */
@@ -57,12 +60,18 @@ function formatDelta(
   };
 }
 
-/** 我的：42 线三色波浪趋势图 + Nixtio 2×2 环比微卡 + Lumen 皮肤滑块 + 个人目标 + AI 接口 + 本地数据主权 */
+/**
+ * 我的与统计页（V7 定稿：方案 A 包豪斯硬边风格）
+ * - 火焰连击卡 + 42 线红/蓝/黄波浪图 + 2×2 硬边环比 KPI + 14 天热力矩阵
+ * - 三套包豪斯主题（纯白 / 米白 / 暗夜）+ 跟随系统
+ * - 个人目标（已去掉每月预算）+ AI 接口配置 + 全幅荧光黄本地数据主权区
+ */
 export const MePage: React.FC = () => {
   const today = toDateKey();
   const last14 = recentDateKeys(14);
+  const last7 = last14.slice(7);
   const prev7Set = new Set(last14.slice(0, 7));
-  const curr7Set = new Set(last14.slice(7));
+  const curr7Set = new Set(last7);
 
   const [themePref, setThemePref] = useState<ThemePreference>(() => getSavedThemePreference());
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
@@ -110,26 +119,53 @@ export const MePage: React.FC = () => {
     useLiveQuery(() => db.reviews.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
   const totalNotes = useLiveQuery(() => db.notes.count(), []) ?? 0;
 
-  // 计算近 14 天每日综合自律得分（0 ~ 100：任务 40 + 饮水 30 + 运动 15 + 复盘 15）
-  const dailyScores = last14.map((dk) => {
-    const dayTasks = tasks14.filter((t) => t.date === dk);
-    const taskScore =
-      dayTasks.length > 0 ? (dayTasks.filter((t) => t.done).length / dayTasks.length) * 40 : 0;
-    const dayWater = water14.filter((w) => w.date === dk).reduce((s, w) => s + w.amount, 0);
-    const waterScore = Math.min(1, dayWater / Math.max(1, activeTargets.waterGoalMl)) * 30;
-    const workoutScore = workouts14.some((w) => w.date === dk && w.done) ? 15 : 0;
-    const reviewScore = reviews14.some((r) => r.date === dk) ? 15 : 0;
-    return {
-      date: dk,
-      label: formatShortDay(dk).md,
-      value: Math.round(taskScore + waterScore + workoutScore + reviewScore),
-    };
-  });
+  // 近 14 天每日综合自律分（任务 40 + 饮水 30 + 运动 15 + 复盘 15）
+  const dailyScores = useMemo(
+    () =>
+      last14.map((dk) => {
+        const dayTasks = tasks14.filter((t) => t.date === dk);
+        const taskScore =
+          dayTasks.length > 0 ? (dayTasks.filter((t) => t.done).length / dayTasks.length) * 40 : 0;
+        const dayWater = water14.filter((w) => w.date === dk).reduce((s, w) => s + w.amount, 0);
+        const waterScore = Math.min(1, dayWater / Math.max(1, activeTargets.waterGoalMl)) * 30;
+        const workoutScore = workouts14.some((w) => w.date === dk && w.done) ? 15 : 0;
+        const reviewScore = reviews14.some((r) => r.date === dk) ? 15 : 0;
+        const activeCount =
+          (dayTasks.some((t) => t.done) ? 1 : 0) +
+          (dayWater > 0 ? 1 : 0) +
+          (workoutScore > 0 ? 1 : 0) +
+          (reviewScore > 0 ? 1 : 0);
+        return {
+          date: dk,
+          label: formatShortDay(dk).md,
+          value: Math.round(taskScore + waterScore + workoutScore + reviewScore),
+          activeCount,
+        };
+      }),
+    [last14, tasks14, water14, workouts14, reviews14, activeTargets.waterGoalMl],
+  );
 
-  const curr7Scores = dailyScores.slice(7);
-  const prev7Scores = dailyScores.slice(0, 7);
-  const curr7AvgScore = Math.round(curr7Scores.reduce((s, d) => s + d.value, 0) / 7);
-  const prev7AvgScore = Math.round(prev7Scores.reduce((s, d) => s + d.value, 0) / 7);
+  // 连续活跃打卡天数 + 近 7 天活跃数组
+  const { streakDays, recent7Active } = useMemo(() => {
+    const rev = [...dailyScores].reverse();
+    let streak = 0;
+    for (let i = 0; i < rev.length; i++) {
+      if (rev[i].activeCount > 0) {
+        streak += 1;
+      } else if (i === 0) {
+        continue;
+      } else {
+        break;
+      }
+    }
+    return {
+      streakDays: streak,
+      recent7Active: dailyScores.slice(7).map((d) => d.activeCount > 0),
+    };
+  }, [dailyScores]);
+
+  const curr7AvgScore = Math.round(dailyScores.slice(7).reduce((s, d) => s + d.value, 0) / 7);
+  const prev7AvgScore = Math.round(dailyScores.slice(0, 7).reduce((s, d) => s + d.value, 0) / 7);
   const waveDelta = formatDelta(
     curr7AvgScore,
     prev7AvgScore,
@@ -138,7 +174,7 @@ export const MePage: React.FC = () => {
     prev7AvgScore > 0,
   );
 
-  // 2×2 环比微卡统计（近 7 天 vs 前 7 天）
+  // 2×2 环比微卡统计
   const curr7Tasks = tasks14.filter((t) => curr7Set.has(t.date));
   const prev7Tasks = tasks14.filter((t) => prev7Set.has(t.date));
   const currTaskRate =
@@ -206,7 +242,7 @@ export const MePage: React.FC = () => {
       sub: `完成 ${curr7Tasks.filter((t) => t.done).length}/${curr7Tasks.length} 项`,
       delta: taskDelta,
       progress: currTaskRate,
-      barGradient: 'linear-gradient(90deg, var(--accent) 0%, #e4a35d 100%)',
+      barColor: '#ff2e2e',
     },
     {
       tag: '7D REVIEWS',
@@ -214,7 +250,7 @@ export const MePage: React.FC = () => {
       sub: `共 ${totalNotes} 条灵光笔记`,
       delta: reviewDelta,
       progress: Math.round((curr7Reviews.length / 7) * 100),
-      barGradient: 'linear-gradient(90deg, var(--secondary) 0%, #8ac778 100%)',
+      barColor: '#1a56ff',
     },
     {
       tag: 'AVG SLEEP',
@@ -222,7 +258,7 @@ export const MePage: React.FC = () => {
       sub: '建议 7.5 ~ 8.5 h',
       delta: sleepDelta,
       progress: Math.min(100, Math.round((currSleepNum / 8) * 100)),
-      barGradient: 'linear-gradient(90deg, #5b7aa8 0%, #8ea8cc 100%)',
+      barColor: '#ffe600',
     },
     {
       tag: 'AVG ENERGY',
@@ -230,7 +266,7 @@ export const MePage: React.FC = () => {
       sub: '近 7 日状态均值',
       delta: energyDelta,
       progress: Math.round((currEnergyNum / 5) * 100),
-      barGradient: 'linear-gradient(90deg, var(--warn) 0%, #6db364 100%)',
+      barColor: '#00b35c',
     },
   ];
 
@@ -240,28 +276,28 @@ export const MePage: React.FC = () => {
     const nextResolved = applyTheme(pref, pref === 'paper' || pref === 'matcha' ? pref : lightSkin);
     setResolvedTheme(nextResolved);
     const labelMap: Record<ThemePreference, string> = {
-      paper: '暖纸手账',
-      matcha: '奶油抹茶',
-      dark: '深焙暗夜',
+      paper: '包豪斯纯白',
+      matcha: '瑞士米白',
+      dark: '深黑高对比',
       system: '跟随系统',
     };
-    showToast(`皮肤已切至「${labelMap[pref]}」`);
+    showToast(`主题已切至「${labelMap[pref]}」`);
   };
 
   const handleSelectLightSkin = (ls: LightSkin) => {
     setLightSkin(ls);
     const nextResolved = applyTheme('system', ls);
     setResolvedTheme(nextResolved);
-    showToast(`系统浅色时默认使用「${ls === 'paper' ? '暖纸手账' : '奶油抹茶'}」`);
+    showToast(`系统浅色时默认使用「${ls === 'paper' ? '包豪斯纯白' : '瑞士米白'}」`);
   };
 
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();
     await setKv('targets', {
+      ...activeTargets,
       nickname: targetsForm.nickname.trim() || DEFAULT_TARGETS.nickname,
       waterGoalMl: Math.max(500, Number(targetsForm.waterGoalMl) || 1800),
       calorieGoalKcal: Math.max(800, Number(targetsForm.calorieGoalKcal) || 1800),
-      monthlyBudget: Math.max(100, Number(targetsForm.monthlyBudget) || 3000),
     });
     showToast('个人日常目标已保存');
   };
@@ -337,7 +373,7 @@ export const MePage: React.FC = () => {
       reg.active.postMessage({
         type: 'nexus-notify',
         title: 'NEXUS 提醒已就绪',
-        body: '采用单色透明底角标 badge-96.png，点击将直达今日计划页。',
+        body: '采用单色透明底角标 badge-96.png，点击将直达今日时间轴。',
         route: './#/plan',
       });
       showToast('测试通知已发送');
@@ -359,63 +395,28 @@ export const MePage: React.FC = () => {
   return (
     <div className="fade-up space-y-5">
       <div>
-        <div className="th-label">INSIGHTS · PREFERENCES · PRIVACY</div>
-        <h1 className="font-serif-editorial mt-1 text-[26px] font-semibold" style={{ color: 'var(--text)' }}>
-          统计与个人设置
+        <div className="th-label">INSIGHTS · STREAK · SETTINGS</div>
+        <h1 className="font-display mt-1 text-[28px] font-black leading-none">
+          我的与{' '}
+          <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ffe600] px-2 py-0.5 text-black">
+            统计
+          </span>
         </h1>
       </div>
 
-      {/* 1. 近 14 天成长统计：Nixtio 2×2 环比微卡 + 42 线三色波浪趋势图 + 热力图 */}
+      {/* 1. 全幅黑底高对比区块：火焰连击 + 42 线包豪斯三色波浪图 */}
       <section className="space-y-4">
-        {/* 2×2 环比微卡（大号衬线数字 + 环比微章 + 底部 3px 渐变细进度条） */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {kpiCards.map((k) => {
-            const badgeStyle =
-              k.delta.tone === 'up'
-                ? { background: 'var(--secondary-soft)', color: 'var(--ok)' }
-                : k.delta.tone === 'down'
-                  ? { background: 'rgba(188, 70, 59, 0.14)', color: 'var(--danger)' }
-                  : { background: 'var(--surface-3)', color: 'var(--muted)' };
-
-            return (
-              <div
-                key={k.tag}
-                className="card relative flex flex-col justify-between overflow-hidden p-4 pb-5"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="th-label !text-[9.5px]">{k.tag}</span>
-                  <span
-                    className="font-mono-index rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                    style={badgeStyle}
-                  >
-                    {k.delta.text}
-                  </span>
-                </div>
-                <div className="font-serif-editorial tabular-nums mt-2 text-[26px] font-semibold leading-none" style={{ color: 'var(--text)' }}>
-                  {k.value}
-                </div>
-                <div className="mt-1.5 text-[11px]" style={{ color: 'var(--muted)' }}>
-                  {k.sub}
-                </div>
-                {/* 底部 3px 细进度条 */}
-                <div
-                  className="absolute inset-x-0 bottom-0 h-[3px]"
-                  style={{ background: 'var(--track)' }}
-                >
-                  <div
-                    className="h-full rounded-r-full transition-all duration-700"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, k.progress))}%`,
-                      background: k.barGradient,
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
+        <div
+          className="-mx-4 border-y-[3px] bg-[#0a0a0a] p-4 sm:mx-0 sm:border-x-[3px] sm:p-5"
+          style={{ borderColor: 'var(--border-ink)' }}
+        >
+          <StreakFlameCard
+            streakDays={streakDays}
+            recent7Active={recent7Active}
+            onCelebrate={() => showToast(`🔥 保持连续自律第 ${streakDays} 天！`)}
+          />
         </div>
 
-        {/* 42 线三色梯度波浪趋势图 + 14 天热力矩阵 */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <FineBarWaveChart
@@ -432,74 +433,160 @@ export const MePage: React.FC = () => {
             />
           </div>
 
-          <div className="card flex flex-col justify-between p-5 lg:col-span-5">
+          {/* 14 天热力矩阵 */}
+          <div className="nb-box flex flex-col justify-between p-4 sm:p-5 lg:col-span-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="th-label">14-DAY HEATMAP</span>
-              <span className="text-[11px]" style={{ color: 'var(--muted)' }}>
+              <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
                 任务 · 喝水 · 运动 · 复盘
               </span>
             </div>
             <div className="grid grid-cols-7 gap-2">
-              {last14.map((dk) => {
-                const score =
-                  (tasks14.some((t) => t.date === dk && t.done) ? 1 : 0) +
-                  (water14.some((w) => w.date === dk) ? 1 : 0) +
-                  (workouts14.some((w) => w.date === dk && w.done) ? 1 : 0) +
-                  (reviews14.some((r) => r.date === dk) ? 1 : 0);
-                const opacity = score === 0 ? 0.14 : score === 1 ? 0.36 : score === 2 ? 0.58 : score === 3 ? 0.8 : 1;
-                const { md } = formatShortDay(dk);
+              {dailyScores.map((d) => {
+                const sc = d.activeCount;
+                const bg =
+                  sc === 0
+                    ? 'var(--surface-2)'
+                    : sc === 1
+                      ? 'rgba(26, 86, 255, 0.25)'
+                      : sc === 2
+                        ? '#1a56ff'
+                        : sc === 3
+                          ? '#ffe600'
+                          : '#ff2e2e';
+                const ink =
+                  sc === 0 || sc === 1
+                    ? 'var(--text)'
+                    : sc === 3
+                      ? '#0a0a0a'
+                      : '#ffffff';
                 return (
                   <div
-                    key={dk}
-                    className="font-mono-index flex items-center justify-center rounded-[10px] py-2.5 text-[11px] font-semibold"
+                    key={d.date}
+                    className="font-mono-index flex items-center justify-center border-2 py-2.5 text-[11px] font-black"
                     style={{
-                      background:
-                        score === 0
-                          ? 'var(--track)'
-                          : `color-mix(in srgb, var(--secondary) ${Math.round(opacity * 100)}%, var(--surface))`,
-                      color: score >= 3 ? '#fff' : 'var(--text)',
+                      borderColor: 'var(--border-ink)',
+                      background: bg,
+                      color: ink,
                     }}
-                    title={`${dk}：活跃维度 ${score}/4`}
+                    title={`${d.date}：活跃维度 ${sc}/4`}
                   >
-                    {md}
+                    {d.label}
                   </div>
                 );
               })}
             </div>
-            <div className="mt-3 text-[11px]" style={{ color: 'var(--muted)' }}>
+            <div className="mt-3 text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
               综合分由任务完成（40）+ 饮水达标（30）+ 运动（15）+ 复盘（15）实时合成。
             </div>
           </div>
         </div>
+
+        {/* 2×2 硬边环比 KPI 方卡 */}
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+          {kpiCards.map((k) => {
+            const badgeStyle =
+              k.delta.tone === 'up'
+                ? { background: '#ffe600', color: '#0a0a0a' }
+                : k.delta.tone === 'down'
+                  ? { background: '#ff2e2e', color: '#ffffff' }
+                  : { background: 'var(--surface-2)', color: 'var(--muted)' };
+
+            return (
+              <div
+                key={k.tag}
+                className="nb-box relative flex flex-col justify-between overflow-hidden p-3.5 pb-4"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="th-label !text-[9.5px]">{k.tag}</span>
+                  <span
+                    className="font-mono-index border border-[var(--border-ink)] px-1.5 py-0.5 text-[9.5px] font-black"
+                    style={badgeStyle}
+                  >
+                    {k.delta.text}
+                  </span>
+                </div>
+                <div className="font-mono-index mt-2.5 text-[26px] font-black leading-none">
+                  {k.value}
+                </div>
+                <div className="mt-1.5 text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
+                  {k.sub}
+                </div>
+                <div
+                  className="absolute inset-x-0 bottom-0 h-[4px]"
+                  style={{ background: 'var(--track)' }}
+                >
+                  <div
+                    className="h-full transition-all duration-700"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, k.progress))}%`,
+                      background: k.barColor,
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* 2. 三套皮肤 + 个人目标 */}
+        {/* 2. 主题切换 + 个人日常目标（无预算） */}
         <div className="space-y-5 lg:col-span-6">
-          <section className="card space-y-3.5 p-5">
+          <section className="nb-box space-y-3.5 p-4 sm:p-5">
             <div className="flex items-end justify-between gap-2">
               <div>
-                <div className="th-label">APPEARANCE · LUMEN</div>
-                <h2 className="font-serif-editorial mt-0.5 text-[19px] font-semibold">三套皮肤与暗色模式</h2>
+                <div className="th-label">APPEARANCE · THEME</div>
+                <h2 className="font-display mt-0.5 text-[19px] font-black">包豪斯主题切换</h2>
               </div>
-              <span className="th-label !text-[9.5px]">
+              <span className="nb-tag bg-[#0a0a0a] text-[#ffe600]">
                 {themePref === 'system' ? 'AUTO' : resolvedTheme.toUpperCase()}
               </span>
             </div>
 
-            {/* Lumen 昼夜皮肤三段滑动胶囊 */}
-            <LumenSkinSlider value={resolvedTheme} onChange={(next) => handleSelectTheme(next)} />
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'paper', label: '纯白', sub: 'BRUTAL', Icon: Sun },
+                  { id: 'matcha', label: '米白', sub: 'GRID', Icon: Grid3X3 },
+                  { id: 'dark', label: '暗夜', sub: 'NOIR', Icon: Moon },
+                ] as const
+              ).map(({ id, label, sub, Icon }) => {
+                const active = resolvedTheme === id && themePref !== 'system';
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelectTheme(id)}
+                    className={`nb-btn flex-col py-2.5 ${active ? '!bg-[#ffe600] !text-[#0a0a0a]' : ''}`}
+                    style={
+                      active
+                        ? {
+                            background: '#ffe600',
+                            color: '#0a0a0a',
+                            boxShadow: resolvedTheme === 'dark' ? '4px 4px 0 #ff2e2e' : undefined,
+                          }
+                        : { background: 'var(--surface)', color: 'var(--text)' }
+                    }
+                  >
+                    <Icon size={15} strokeWidth={2.6} />
+                    <span className="text-[13px] font-black">{label}</span>
+                    <span className="font-mono-index text-[9px] font-bold opacity-80">{sub}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            {/* 跟随系统外观开关 */}
-            <div className="card-subtle flex items-center justify-between gap-3 px-3.5 py-3">
+            <div
+              className="flex items-center justify-between gap-3 border-2 px-3 py-2.5"
+              style={{ borderColor: 'var(--border-ink)', background: 'var(--surface-2)' }}
+            >
               <div className="flex items-center gap-2.5">
-                <MonitorSmartphone size={16} style={{ color: 'var(--accent)' }} />
+                <MonitorSmartphone size={16} />
                 <div>
-                  <div className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>
-                    跟随系统昼夜切换
-                  </div>
+                  <div className="text-[12.5px] font-black">跟随系统深浅色</div>
                   <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                    自动适配手机深色 / 浅色外观
+                    自动适配手机浅色 / 暗夜模式
                   </div>
                 </div>
               </div>
@@ -508,102 +595,106 @@ export const MePage: React.FC = () => {
                 role="switch"
                 aria-checked={themePref === 'system'}
                 onClick={() => handleSelectTheme(themePref === 'system' ? resolvedTheme : 'system')}
-                className="relative h-7 w-12 shrink-0 rounded-full transition-colors"
-                style={{
-                  background: themePref === 'system' ? 'var(--knob-bg)' : 'var(--track)',
-                }}
+                className="relative h-7 w-12 shrink-0 cursor-pointer border-2 border-[var(--border-ink)] transition-colors"
+                style={{ background: themePref === 'system' ? '#1a56ff' : 'var(--surface)' }}
               >
                 <span
-                  className="absolute top-1 block h-5 w-5 rounded-full shadow transition-transform duration-300"
+                  className="absolute top-0.5 block h-5 w-5 border border-black bg-[#ffe600] transition-transform duration-200"
                   style={{
-                    background: themePref === 'system' ? 'var(--knob-ink)' : 'var(--surface)',
-                    transform: themePref === 'system' ? 'translateX(24px)' : 'translateX(4px)',
+                    transform: themePref === 'system' ? 'translateX(22px)' : 'translateX(2px)',
                   }}
                 />
               </button>
             </div>
 
             {themePref === 'system' && (
-              <div className="card-subtle flex items-center justify-between px-3.5 py-2.5 text-[12px]">
-                <span style={{ color: 'var(--ink-2)' }}>系统浅色默认皮肤：</span>
+              <div
+                className="flex items-center justify-between border-2 px-3 py-2 text-[12px]"
+                style={{ borderColor: 'var(--border-ink)', background: 'var(--surface-2)' }}
+              >
+                <span className="font-bold">系统浅色默认皮肤：</span>
                 <div className="flex gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleSelectLightSkin('paper')}
-                    className={`pill-tab !px-3 !py-1 !text-[12px] ${lightSkin === 'paper' ? 'active' : ''}`}
+                    className="cursor-pointer border-2 border-[var(--border-ink)] px-2.5 py-0.5 font-mono-index text-[11px] font-black"
+                    style={{
+                      background: lightSkin === 'paper' ? '#ffe600' : 'var(--surface)',
+                      color: lightSkin === 'paper' ? '#0a0a0a' : 'var(--text)',
+                    }}
                   >
-                    暖纸
+                    纯白
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSelectLightSkin('matcha')}
-                    className={`pill-tab !px-3 !py-1 !text-[12px] ${lightSkin === 'matcha' ? 'active' : ''}`}
+                    className="cursor-pointer border-2 border-[var(--border-ink)] px-2.5 py-0.5 font-mono-index text-[11px] font-black"
+                    style={{
+                      background: lightSkin === 'matcha' ? '#ffe600' : 'var(--surface)',
+                      color: lightSkin === 'matcha' ? '#0a0a0a' : 'var(--text)',
+                    }}
                   >
-                    抹茶
+                    米白
                   </button>
                 </div>
               </div>
             )}
           </section>
 
-          <section className="card space-y-3.5 p-5">
+          <section className="nb-box space-y-3.5 p-4 sm:p-5">
             <div>
               <div className="th-label">DAILY TARGETS</div>
-              <h2 className="font-serif-editorial mt-0.5 text-[19px] font-semibold">个人日常目标</h2>
+              <h2 className="font-display mt-0.5 text-[19px] font-black">个人日常目标</h2>
             </div>
-            <form onSubmit={handleSaveTargets} className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--muted)' }}>称呼昵称</label>
+            <form onSubmit={handleSaveTargets} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11.5px] font-black">称呼昵称</label>
                 <input
                   type="text"
                   value={targetsForm.nickname}
                   onChange={(e) => setTargetsForm({ ...targetsForm, nickname: e.target.value })}
-                  className="input-field !rounded-full"
+                  className="nb-input"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--muted)' }}>每日饮水 (ml)</label>
+                <label className="mb-1 block text-[11.5px] font-black">每日饮水 (ml)</label>
                 <input
                   type="number"
                   value={targetsForm.waterGoalMl}
                   onChange={(e) => setTargetsForm({ ...targetsForm, waterGoalMl: Number(e.target.value) })}
-                  className="input-field font-mono-index !rounded-full"
+                  className="nb-input font-mono-index"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--muted)' }}>每日热量 (kcal)</label>
+                <label className="mb-1 block text-[11.5px] font-black">每日热量 (kcal)</label>
                 <input
                   type="number"
                   value={targetsForm.calorieGoalKcal}
-                  onChange={(e) => setTargetsForm({ ...targetsForm, calorieGoalKcal: Number(e.target.value) })}
-                  className="input-field font-mono-index !rounded-full"
+                  onChange={(e) =>
+                    setTargetsForm({ ...targetsForm, calorieGoalKcal: Number(e.target.value) })
+                  }
+                  className="nb-input font-mono-index"
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-[11.5px]" style={{ color: 'var(--muted)' }}>每月预算 (¥)</label>
-                <input
-                  type="number"
-                  value={targetsForm.monthlyBudget}
-                  onChange={(e) => setTargetsForm({ ...targetsForm, monthlyBudget: Number(e.target.value) })}
-                  className="input-field font-mono-index !rounded-full"
-                />
-              </div>
-              <button type="submit" className="btn-primary col-span-2">
+              <button
+                type="submit"
+                className="nb-btn bg-[#ffe600] py-2.5 font-mono-index text-[13px] text-black sm:col-span-2"
+              >
                 保存日常目标
               </button>
             </form>
           </section>
         </div>
 
-        {/* 3. AI 接口与数据备份 */}
+        {/* 3. AI 接口配置 + 荧光黄本地数据主权区 */}
         <div className="space-y-5 lg:col-span-6">
-          <section className="card space-y-3.5 p-5">
+          <section className="nb-box space-y-3.5 p-4 sm:p-5">
             <div className="flex items-end justify-between">
               <div>
                 <div className="th-label">AI MODEL CONFIG</div>
-                <h2 className="font-serif-editorial mt-0.5 text-[19px] font-semibold">AI 助手接口（可选）</h2>
+                <h2 className="font-display mt-0.5 text-[19px] font-black">AI 助手接口（可选）</h2>
               </div>
-              <span className="th-label !text-[9.5px]">LOCAL ONLY</span>
+              <span className="nb-tag bg-[#1a56ff] text-white">LOCAL ONLY</span>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -612,11 +703,11 @@ export const MePage: React.FC = () => {
                   key={p}
                   type="button"
                   onClick={() => handleProviderChange(p)}
-                  className="rounded-full border px-3 py-1 text-[12px] font-semibold transition-all"
+                  className="cursor-pointer border-2 px-2.5 py-1 font-mono-index text-[11.5px] font-black transition-all"
                   style={{
-                    background: aiForm.provider === p ? 'var(--knob-bg)' : 'var(--surface-2)',
-                    color: aiForm.provider === p ? 'var(--knob-ink)' : 'var(--ink-2)',
-                    borderColor: aiForm.provider === p ? 'transparent' : 'var(--line)',
+                    borderColor: 'var(--border-ink)',
+                    background: aiForm.provider === p ? '#0a0a0a' : 'var(--surface-2)',
+                    color: aiForm.provider === p ? '#ffe600' : 'var(--text)',
                   }}
                 >
                   {AI_PROVIDER_PRESETS[p].label}
@@ -630,7 +721,7 @@ export const MePage: React.FC = () => {
                 value={aiForm.baseUrl}
                 onChange={(e) => setAiForm({ ...aiForm, baseUrl: e.target.value })}
                 placeholder="Base URL（例如 https://api.deepseek.com/v1）"
-                className="input-field font-mono-index !rounded-full !text-[12.5px]"
+                className="nb-input font-mono-index !text-[12.5px]"
               />
               <div className="relative">
                 <input
@@ -638,12 +729,12 @@ export const MePage: React.FC = () => {
                   value={aiForm.apiKey}
                   onChange={(e) => setAiForm({ ...aiForm, apiKey: e.target.value })}
                   placeholder="API Key（留空即使用本机离线智能规则）"
-                  className="input-field font-mono-index !rounded-full !pr-10 !text-[12.5px]"
+                  className="nb-input font-mono-index !pr-10 !text-[12.5px]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
                   style={{ color: 'var(--muted)' }}
                   aria-label="切换密钥可见性"
                 >
@@ -655,40 +746,58 @@ export const MePage: React.FC = () => {
                 value={aiForm.model}
                 onChange={(e) => setAiForm({ ...aiForm, model: e.target.value })}
                 placeholder="模型名（如 deepseek-chat / qwen-plus）"
-                className="input-field font-mono-index !rounded-full !text-[12.5px]"
+                className="nb-input font-mono-index !text-[12.5px]"
               />
               <div className="flex gap-2">
-                <button type="button" onClick={handleTestAi} disabled={testingAi} className="btn-ghost flex-1">
+                <button
+                  type="button"
+                  onClick={handleTestAi}
+                  disabled={testingAi}
+                  className="nb-btn flex-1 py-2 font-mono-index text-[12px]"
+                  style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                >
                   {testingAi ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                   测试连接
                 </button>
-                <button type="submit" className="btn-primary flex-1">
+                <button
+                  type="submit"
+                  className="nb-btn flex-1 bg-[#1a56ff] py-2 font-mono-index text-[12px] text-white"
+                >
                   保存 AI 设置
                 </button>
               </div>
             </form>
           </section>
 
-          <section className="card space-y-3 p-5">
+          {/* 方案 A 招牌全幅荧光柠檬黄「本地数据主权」区 */}
+          <section className="nb-box space-y-3.5 !bg-[#ffe600] p-4 text-black sm:p-5">
             <div>
-              <div className="th-label">DATA SOVEREIGNTY</div>
-              <h2 className="font-serif-editorial mt-0.5 text-[19px] font-semibold">本地备份与通知</h2>
+              <div className="font-mono-index text-[10px] font-black uppercase tracking-widest text-black/70">
+                DATA SOVEREIGNTY · 本地数据主权
+              </div>
+              <h2 className="font-display mt-0.5 text-[19px] font-black text-black">
+                备份导出与通知测试
+              </h2>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" onClick={handleExportJson} className="btn-ghost !py-2.5">
+              <button type="button" onClick={handleExportJson} className="nb-btn bg-white py-2.5 font-mono-index text-[12px] text-black">
                 <Download size={14} />
                 导出 JSON
               </button>
-              <button type="button" onClick={() => fileInputRef.current?.click()} className="btn-ghost !py-2.5">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="nb-btn bg-white py-2.5 font-mono-index text-[12px] text-black"
+              >
                 <Upload size={14} />
                 恢复 JSON
               </button>
-              <button type="button" onClick={handleExportCsv} className="btn-ghost !py-2.5">
+              <button type="button" onClick={handleExportCsv} className="nb-btn bg-white py-2.5 font-mono-index text-[12px] text-black">
                 <FileSpreadsheet size={14} />
                 导出 CSV
               </button>
-              <button type="button" onClick={handleTestNotification} className="btn-ghost !py-2.5">
+              <button type="button" onClick={handleTestNotification} className="nb-btn bg-white py-2.5 font-mono-index text-[12px] text-black">
                 <Bell size={14} />
                 通知测试
               </button>
@@ -706,29 +815,28 @@ export const MePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setConfirmClear(true)}
-                  className="btn-ghost w-full !text-[12.5px]"
-                  style={{ color: 'var(--danger)' }}
+                  className="nb-btn w-full bg-white py-2 font-mono-index text-[12px] text-[#ff2e2e]"
                 >
                   <Trash2 size={14} />
                   清空本机全部数据
                 </button>
               ) : (
-                <div
-                  className="flex items-center justify-between gap-2 rounded-full border px-4 py-2"
-                  style={{ borderColor: 'var(--danger)' }}
-                >
-                  <span className="text-[12px] font-semibold" style={{ color: 'var(--danger)' }}>
+                <div className="flex items-center justify-between gap-2 border-[2.5px] border-black bg-white px-3 py-2">
+                  <span className="text-[12px] font-black text-[#ff2e2e]">
                     确认清空所有记录？不可撤销
                   </span>
                   <div className="flex gap-1.5">
-                    <button type="button" onClick={() => setConfirmClear(false)} className="btn-ghost !min-h-[28px] !px-2.5 !py-0.5 !text-[12px]">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="cursor-pointer border-2 border-black bg-[#f4f4f0] px-2.5 py-1 font-mono-index text-[11px] font-black text-black"
+                    >
                       取消
                     </button>
                     <button
                       type="button"
                       onClick={handleClearAll}
-                      className="rounded-full px-3 py-1 text-[12px] font-semibold text-white"
-                      style={{ background: 'var(--danger)' }}
+                      className="cursor-pointer border-2 border-black bg-[#ff2e2e] px-3 py-1 font-mono-index text-[11px] font-black text-white"
                     >
                       清空
                     </button>

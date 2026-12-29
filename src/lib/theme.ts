@@ -12,9 +12,9 @@ export function subscribeTheme(fn: ThemeListener): () => void {
 }
 
 export const THEME_COLORS: Record<ResolvedTheme, string> = {
-  paper: '#f6f1e9',
-  matcha: '#f5f4ec',
-  dark: '#0a0806',
+  paper: '#ffffff',
+  matcha: '#f4f3ec',
+  dark: '#0b0b0b',
 };
 
 export function getSavedThemePreference(): ThemePreference {
@@ -24,7 +24,7 @@ export function getSavedThemePreference(): ThemePreference {
   } catch {
     /* 忽略无权限环境 */
   }
-  return 'system';
+  return 'paper';
 }
 
 export function getSavedLightSkin(): LightSkin {

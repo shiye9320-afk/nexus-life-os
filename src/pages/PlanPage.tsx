@@ -10,7 +10,6 @@ import {
   ArrowRightCircle,
   Loader2,
   CornerDownRight,
-  ArrowRight,
   Calendar,
   Clock,
 } from 'lucide-react';
@@ -20,10 +19,10 @@ import { formatZhDate, shiftDateKey, toDateKey, uid } from '../lib/date';
 import type { GoalItem, TaskPriority } from '../types/models';
 import { showToast } from '../lib/toast';
 
-const PRIORITY_META: Record<TaskPriority, { label: string; color: string; bg: string }> = {
-  high: { label: '核心', color: 'var(--accent)', bg: 'var(--accent-soft)' },
-  mid: { label: '常规', color: 'var(--secondary)', bg: 'var(--secondary-soft)' },
-  low: { label: '弹性', color: 'var(--muted)', bg: 'var(--surface-2)' },
+const PRIORITY_META: Record<TaskPriority, { label: string; bg: string; ink: string }> = {
+  high: { label: '核心', bg: '#ff2e2e', ink: '#ffffff' },
+  mid: { label: '常规', bg: '#1a56ff', ink: '#ffffff' },
+  low: { label: '弹性', bg: '#ffe600', ink: '#0a0a0a' },
 };
 
 const GOAL_CAT_LABEL: Record<GoalItem['category'], string> = {
@@ -35,7 +34,7 @@ const GOAL_CAT_LABEL: Record<GoalItem['category'], string> = {
 
 const WEEK_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
 
-/** 计划与长期目标页（Nixtio 无网格极简月历点阵 + 深墨时间胶囊 + AI 排程 + 里程碑拆解） */
+/** 计划与长期目标页（方案 A 瑞士网格点阵月历 + AI 自动空档排程 + 长期目标里程碑） */
 export const PlanPage: React.FC = () => {
   const today = toDateKey();
   const [dateKey, setDateKey] = useState(today);
@@ -62,12 +61,11 @@ export const PlanPage: React.FC = () => {
   const [gDeadline, setGDeadline] = useState('');
   const [milestoneInputs, setMilestoneInputs] = useState<Record<string, string>>({});
 
-  // 月历起止键与矩阵生成
   const { monthStart, monthEnd, calendarCells } = useMemo(() => {
     const { year, month } = calMonth;
     const mm = String(month).padStart(2, '0');
     const daysInMonth = new Date(year, month, 0).getDate();
-    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7; // 周一 = 0
+    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
     const cells: Array<{ key: string; day: number } | null> = [];
     for (let i = 0; i < firstWeekday; i++) cells.push(null);
     for (let d = 1; d <= daysInMonth; d++) {
@@ -89,11 +87,11 @@ export const PlanPage: React.FC = () => {
       [monthStart, monthEnd],
     ) ?? [];
 
-  const tasks = useLiveQuery(() => db.tasks.where('date').equals(dateKey).sortBy('order'), [dateKey]) ?? [];
+  const tasks =
+    useLiveQuery(() => db.tasks.where('date').equals(dateKey).sortBy('order'), [dateKey]) ?? [];
   const goals = useLiveQuery(() => db.goals.orderBy('createdAt').reverse().toArray(), []) ?? [];
   const activeGoals = goals.filter((g) => g.status === 'active');
 
-  // 计算当月每日任务完成状态点（allDone | partial | pending）
   const dayDotMap = useMemo(() => {
     const map = new Map<string, { total: number; done: number }>();
     for (const t of monthTasks) {
@@ -160,9 +158,11 @@ export const PlanPage: React.FC = () => {
   const handleGenerateAiPlan = async () => {
     setAiLoading(true);
     try {
+      const existingSlots = tasks.map((t) => t.timeSlot).filter((s): s is string => Boolean(s));
       const res = await generatePlanDraft(
         aiInput,
         activeGoals.map((g) => g.title),
+        existingSlots,
       );
       setDrafts(res.tasks);
       setDraftTip(res.tip);
@@ -246,44 +246,47 @@ export const PlanPage: React.FC = () => {
 
   return (
     <div className="fade-up space-y-5">
-      {/* 居中式编辑感头部 + 日期胶囊切换 */}
+      {/* 头部标题 + 日期控制器 */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="th-label">SCHEDULE &amp; GOALS</div>
-          <h1 className="font-serif-editorial mt-1 text-[26px] font-semibold" style={{ color: 'var(--text)' }}>
-            计划与目标
+          <div className="th-label">SWISS GRID · SCHEDULE &amp; GOALS</div>
+          <h1 className="font-display mt-1 text-[28px] font-black leading-none">
+            计划与{' '}
+            <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#1a56ff] px-2 py-0.5 text-white">
+              目标
+            </span>
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex items-center gap-1 rounded-full border px-1.5 py-1"
-            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+            className="nb-box-sm inline-flex items-center gap-1 px-1 py-1"
+            style={{ background: 'var(--surface)' }}
           >
             <button
               type="button"
               onClick={() => selectDateAndSyncMonth(shiftDateKey(dateKey, -1))}
-              className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-2)]"
+              className="grid h-8 w-8 cursor-pointer place-items-center hover:bg-[var(--surface-2)]"
               aria-label="前一天"
             >
-              <ChevronLeft size={16} />
+              <ChevronLeft size={16} strokeWidth={2.8} />
             </button>
             <button
               type="button"
               onClick={() => selectDateAndSyncMonth(today)}
-              className="font-serif-editorial px-2 text-[13.5px] font-semibold"
-              style={{ color: dateKey === today ? 'var(--accent)' : 'var(--text)' }}
+              className="font-mono-index cursor-pointer px-2 text-[12.5px] font-black"
+              style={{ color: dateKey === today ? '#ff2e2e' : 'var(--text)' }}
             >
-              {dateKey === today ? '今天 · ' : ''}
+              {dateKey === today ? 'TODAY · ' : ''}
               {formatZhDate(dateKey)}
             </button>
             <button
               type="button"
               onClick={() => selectDateAndSyncMonth(shiftDateKey(dateKey, 1))}
-              className="grid h-8 w-8 place-items-center rounded-full hover:bg-[var(--surface-2)]"
+              className="grid h-8 w-8 cursor-pointer place-items-center hover:bg-[var(--surface-2)]"
               aria-label="后一天"
             >
-              <ChevronRight size={16} />
+              <ChevronRight size={16} strokeWidth={2.8} />
             </button>
           </div>
 
@@ -291,21 +294,21 @@ export const PlanPage: React.FC = () => {
             type="button"
             onClick={() => setShowCalendar((v) => !v)}
             aria-expanded={showCalendar}
-            className="btn-ghost !min-h-[40px] !px-3.5 !text-[12.5px]"
+            className="nb-btn h-[42px] bg-[#ffe600] px-3 font-mono-index text-[12px] text-black"
           >
-            <Calendar size={14} style={{ color: 'var(--accent)' }} />
+            <Calendar size={14} strokeWidth={2.6} />
             <span>{showCalendar ? '收起月历' : '月历点阵'}</span>
           </button>
         </div>
       </div>
 
-      {/* Nixtio 极简无网格月历点阵 */}
+      {/* 方案 A 瑞士网格极简点阵月历 */}
       {showCalendar && (
-        <section className="card p-4 sm:p-5" aria-label="当月极简点阵月历">
+        <section className="nb-box p-4 sm:p-5" aria-label="当月极简点阵月历">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div>
               <div className="th-label">CALENDAR MATRIX</div>
-              <div className="font-serif-editorial mt-0.5 text-[18px] font-semibold" style={{ color: 'var(--text)' }}>
+              <div className="font-display mt-0.5 text-[19px] font-black">
                 {calMonth.year} 年 {calMonth.month} 月
               </div>
             </div>
@@ -314,15 +317,15 @@ export const PlanPage: React.FC = () => {
                 type="button"
                 onClick={() => shiftCalMonth(-1)}
                 aria-label="上个月"
-                className="grid h-8 w-8 place-items-center rounded-full border transition-colors hover:bg-[var(--surface-2)]"
-                style={{ borderColor: 'var(--line)' }}
+                className="nb-btn h-8 w-8 p-0"
+                style={{ background: 'var(--surface)', color: 'var(--text)' }}
               >
-                <ChevronLeft size={15} />
+                <ChevronLeft size={15} strokeWidth={3} />
               </button>
               <button
                 type="button"
                 onClick={() => selectDateAndSyncMonth(today)}
-                className="btn-ghost !min-h-[32px] !px-2.5 !py-1 !text-[11.5px]"
+                className="nb-btn h-8 bg-[#ffe600] px-2.5 font-mono-index text-[11px] text-black"
               >
                 今月
               </button>
@@ -330,27 +333,25 @@ export const PlanPage: React.FC = () => {
                 type="button"
                 onClick={() => shiftCalMonth(1)}
                 aria-label="下个月"
-                className="grid h-8 w-8 place-items-center rounded-full border transition-colors hover:bg-[var(--surface-2)]"
-                style={{ borderColor: 'var(--line)' }}
+                className="nb-btn h-8 w-8 p-0"
+                style={{ background: 'var(--surface)', color: 'var(--text)' }}
               >
-                <ChevronRight size={15} />
+                <ChevronRight size={15} strokeWidth={3} />
               </button>
             </div>
           </div>
 
-          {/* 周一至周日极简字标 */}
           <div className="mb-1.5 grid grid-cols-7 text-center">
             {WEEK_HEADERS.map((wh) => (
-              <span key={wh} className="th-label py-1 !text-[10px]">
+              <span key={wh} className="th-label py-1 !text-[10.5px]">
                 {wh}
               </span>
             ))}
           </div>
 
-          {/* 无边框高呼吸感日期点阵 */}
           <div className="grid grid-cols-7 gap-y-1 text-center">
             {calendarCells.map((cell, idx) => {
-              if (!cell) return <div key={`empty-${idx}`} className="h-[42px]" />;
+              if (!cell) return <div key={`empty-${idx}`} className="h-[40px]" />;
               const isSelected = cell.key === dateKey;
               const isTodayCell = cell.key === today;
               const stat = dayDotMap.get(cell.key);
@@ -358,15 +359,13 @@ export const PlanPage: React.FC = () => {
                 ? null
                 : stat.done === stat.total
                   ? isSelected
-                    ? '#9ce08b'
-                    : 'var(--ok)'
+                    ? '#ffe600'
+                    : '#1a56ff'
                   : stat.done > 0
-                    ? isSelected
-                      ? '#f3c49d'
-                      : 'var(--warn)'
+                    ? '#ffe600'
                     : isSelected
-                      ? '#ffb29b'
-                      : 'var(--accent)';
+                      ? '#ffffff'
+                      : '#ff2e2e';
 
               return (
                 <button
@@ -375,24 +374,29 @@ export const PlanPage: React.FC = () => {
                   onClick={() => setDateKey(cell.key)}
                   aria-label={`${cell.key}${stat ? `，共${stat.total}项任务已完成${stat.done}项` : ''}`}
                   aria-pressed={isSelected}
-                  className="mx-auto flex h-[42px] w-[42px] flex-col items-center justify-center rounded-full transition-all active:scale-95"
+                  className="mx-auto flex h-[40px] w-[40px] cursor-pointer flex-col items-center justify-center border-2 transition-all active:scale-95"
                   style={{
-                    background: isSelected ? 'var(--knob-bg)' : 'transparent',
-                    color: isSelected ? 'var(--knob-ink)' : 'var(--text)',
-                    border:
-                      isTodayCell && !isSelected
-                        ? '1.5px solid var(--accent)'
-                        : '1.5px solid transparent',
+                    background: isSelected ? '#ff2e2e' : 'transparent',
+                    color: isSelected ? '#ffffff' : 'var(--text)',
+                    borderColor: isSelected
+                      ? 'var(--border-ink)'
+                      : isTodayCell
+                        ? 'var(--border-ink)'
+                        : 'transparent',
+                    boxShadow: isSelected ? '2px 2px 0 var(--border-ink)' : 'none',
                   }}
                 >
-                  <span className="font-mono-index text-[13px] font-semibold leading-none">
+                  <span className="font-mono-index text-[13px] font-black leading-none">
                     {cell.day}
                   </span>
                   <span className="mt-1 flex h-1.5 items-center justify-center">
                     {dotColor && (
                       <span
-                        className="h-[4.5px] w-[4.5px] rounded-full"
-                        style={{ background: dotColor }}
+                        className="h-[5px] w-[5px]"
+                        style={{
+                          background: dotColor,
+                          border: dotColor === '#ffe600' && !isSelected ? '1px solid #0a0a0a' : 'none',
+                        }}
                       />
                     )}
                   </span>
@@ -402,48 +406,44 @@ export const PlanPage: React.FC = () => {
           </div>
 
           <div
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-[11px]"
-            style={{ borderColor: 'var(--line)', color: 'var(--muted)' }}
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t-2 pt-2.5 font-mono-index text-[10.5px] font-bold"
+            style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
           >
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ok)' }} />
+                <span className="h-2 w-2 bg-[#1a56ff]" />
                 全部完成
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--warn)' }} />
+                <span className="h-2 w-2 border border-black bg-[#ffe600]" />
                 推进中
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
+                <span className="h-2 w-2 bg-[#ff2e2e]" />
                 待开始
               </span>
             </div>
-            <span className="font-mono-index">本月 {monthTasks.length} 项计划</span>
+            <span>本月 {monthTasks.length} 项计划</span>
           </div>
         </section>
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-7">
-          {/* AI 留白排程卡 */}
-          <section className="card p-4 sm:p-5">
+        <div className="space-y-5 lg:col-span-7">
+          {/* AI 自动避冲突空档排程卡 */}
+          <section className="nb-box p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="th-label">AI PLANNER</div>
-                <div className="font-serif-editorial mt-0.5 text-[17px] font-semibold" style={{ color: 'var(--text)' }}>
-                  AI 留白排程助手
-                </div>
+                <div className="th-label">AI GAP SCHEDULER</div>
+                <div className="font-display mt-0.5 text-[18px] font-black">AI 空档智能排程</div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAi((v) => !v)}
-                className="th-pill !h-[36px] !text-[12.5px]"
+                className="nb-btn bg-[#ffe600] px-3.5 py-2 font-mono-index text-[12px] text-black"
               >
-                <span>{showAi ? '收起面板' : '一键排程'}</span>
-                <span className="th-pill-knob !h-[26px] !w-[26px]">
-                  <Sparkles size={13} />
-                </span>
+                <Sparkles size={13} strokeWidth={2.8} />
+                <span>{showAi ? '收起' : '一键排程'}</span>
               </button>
             </div>
 
@@ -453,45 +453,43 @@ export const PlanPage: React.FC = () => {
                   rows={3}
                   value={aiInput}
                   onChange={(e) => setAiInput(e.target.value)}
-                  placeholder="说说你今天的状态、想做的事或空档时间（例如：上午写方案、下午复习英语、晚上拉伸 15 分钟）…"
-                  className="input-field resize-none"
+                  placeholder="说说你想做的事或当前状态（如：写季度总结、英语精听 30 分钟、拉伸 15 分钟），会自动避开你当天已占用的时段…"
+                  className="nb-input resize-none"
                 />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px]" style={{ color: 'var(--muted)' }}>
-                    先预览草稿，你确认后才写入列表
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--muted)' }}>
+                    支持本机规则兜底或「我的 → AI 接口」大模型
                   </span>
                   <button
                     type="button"
                     onClick={handleGenerateAiPlan}
                     disabled={aiLoading}
-                    className="btn-primary !min-h-[38px] !text-[13px]"
+                    className="nb-btn bg-[#1a56ff] px-4 py-2 font-mono-index text-[12.5px] text-white"
                   >
                     {aiLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                    生成计划草稿
+                    生成空档草稿
                   </button>
                 </div>
 
                 {drafts && (
-                  <div className="card-subtle space-y-2.5 p-3.5">
-                    <div className="text-[12px]" style={{ color: 'var(--ink-2)' }}>
+                  <div
+                    className="space-y-2.5 border-2 p-3.5"
+                    style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
+                  >
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--ink-2)' }}>
                       {draftTip}
                     </div>
-                    <ul className="space-y-1.5">
+                    <ul className="space-y-2">
                       {drafts.map((d, idx) => (
                         <li
                           key={idx}
-                          className="flex items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-[13px]"
-                          style={{ background: 'var(--surface)' }}
+                          className="flex items-center justify-between gap-2 border-2 px-3 py-2 text-[13px]"
+                          style={{ background: 'var(--surface)', borderColor: 'var(--border-ink)' }}
                         >
                           <div className="min-w-0 flex-1">
-                            <span className="font-medium" style={{ color: 'var(--text)' }}>
-                              {d.title}
-                            </span>
+                            <span className="font-bold">{d.title}</span>
                             {d.timeSlot && (
-                              <span
-                                className="font-mono-index ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                                style={{ background: 'var(--knob-bg)', color: 'var(--knob-ink)' }}
-                              >
+                              <span className="font-mono-index ml-2 inline-flex items-center gap-1 bg-[#0a0a0a] px-2 py-0.5 text-[10.5px] font-black text-[#ffe600]">
                                 <Clock size={10} />
                                 {d.timeSlot}
                               </span>
@@ -501,7 +499,6 @@ export const PlanPage: React.FC = () => {
                             type="button"
                             onClick={() => setDrafts(drafts.filter((_, i) => i !== idx))}
                             className="p-1 opacity-55 hover:opacity-100"
-                            style={{ color: 'var(--muted)' }}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -509,10 +506,19 @@ export const PlanPage: React.FC = () => {
                       ))}
                     </ul>
                     <div className="flex justify-end gap-2 pt-1">
-                      <button type="button" onClick={() => setDrafts(null)} className="btn-ghost">
+                      <button
+                        type="button"
+                        onClick={() => setDrafts(null)}
+                        className="nb-btn px-3 py-1.5 text-[12px]"
+                        style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                      >
                         丢弃
                       </button>
-                      <button type="button" onClick={handleApplyDrafts} className="btn-primary !min-h-[36px] !text-[13px]">
+                      <button
+                        type="button"
+                        onClick={handleApplyDrafts}
+                        className="nb-btn bg-[#ffe600] px-4 py-1.5 font-mono-index text-[12px] text-black"
+                      >
                         确认写入（{drafts.length} 条）
                       </button>
                     </div>
@@ -523,19 +529,18 @@ export const PlanPage: React.FC = () => {
           </section>
 
           {/* 行动清单 */}
-          <section className="card p-5">
+          <section className="nb-box p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
               <div>
                 <div className="th-label">ACTION LIST · {doneCount}/{tasks.length}</div>
-                <h2 className="font-serif-editorial mt-0.5 text-[20px] font-semibold" style={{ color: 'var(--text)' }}>
-                  行动清单
-                </h2>
+                <h2 className="font-display mt-0.5 text-[20px] font-black">行动清单</h2>
               </div>
               {undoneCount > 0 && (
                 <button
                   type="button"
                   onClick={handleMoveUndoneTomorrow}
-                  className="btn-ghost !min-h-[32px] !px-3 !py-1 !text-[12px]"
+                  className="nb-btn px-3 py-1.5 font-mono-index text-[11px]"
+                  style={{ background: 'var(--surface)', color: 'var(--text)' }}
                 >
                   <ArrowRightCircle size={13} />
                   未完成顺延次日
@@ -544,24 +549,27 @@ export const PlanPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddTask} className="space-y-2.5 pb-4">
-              <div className="th-input-pill">
+              <div className="flex gap-2">
                 <input
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="输入具体可执行的任务…"
+                  className="nb-input flex-1"
                   required
                 />
-                <button type="submit" className="th-input-pill-submit">
-                  <span>添加</span>
-                  <ArrowRight size={13} />
+                <button
+                  type="submit"
+                  className="nb-btn shrink-0 bg-[#ffe600] px-4 py-2 font-mono-index text-[13px] text-black"
+                >
+                  +添加
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                  className="input-field !w-auto !rounded-full !py-1.5 !text-[12px]"
+                  className="nb-input !w-auto !py-1.5 !text-[12px]"
                   aria-label="优先级"
                 >
                   <option value="high">核心优先</option>
@@ -572,14 +580,14 @@ export const PlanPage: React.FC = () => {
                   type="text"
                   value={timeSlot}
                   onChange={(e) => setTimeSlot(e.target.value)}
-                  placeholder="时段（如 14:00）"
-                  className="input-field !w-[132px] !rounded-full !py-1.5 !text-[12px]"
+                  placeholder="时间（如 14:30）"
+                  className="nb-input font-mono-index !w-[136px] !py-1.5 !text-[12px]"
                 />
                 {activeGoals.length > 0 && (
                   <select
                     value={goalId}
                     onChange={(e) => setGoalId(e.target.value)}
-                    className="input-field !w-auto max-w-[155px] !rounded-full !py-1.5 !text-[12px]"
+                    className="nb-input !w-auto max-w-[165px] !py-1.5 !text-[12px]"
                     aria-label="关联长期目标"
                   >
                     <option value="">不关联目标</option>
@@ -595,42 +603,41 @@ export const PlanPage: React.FC = () => {
 
             {tasks.length === 0 ? (
               <div
-                className="rounded-[18px] border border-dashed py-10 text-center text-[13px]"
-                style={{ borderColor: 'var(--line-strong)', color: 'var(--muted)' }}
+                className="border-2 border-dashed py-10 text-center text-[13px] font-semibold"
+                style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
               >
                 这一天还是空白画布，添加 1~3 件真正想推动的事吧。
               </div>
             ) : (
-              <ul className="space-y-2">
+              <ul className="space-y-2.5">
                 {tasks.map((t) => {
                   const pm = PRIORITY_META[t.priority];
                   const linkedGoal = goals.find((g) => g.id === t.goalId);
                   return (
                     <li
                       key={t.id}
-                      className="flex items-center gap-3 rounded-[16px] border px-3.5 py-3 transition-all"
+                      className="nb-box-sm flex items-center gap-3 px-3.5 py-3 transition-all"
                       style={{
                         background: t.done ? 'var(--surface-2)' : 'var(--surface)',
-                        borderColor: 'var(--line)',
                       }}
                     >
                       <button
                         type="button"
                         onClick={() => db.tasks.update(t.id, { done: !t.done })}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-all"
+                        className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center border-2 transition-all"
                         style={{
-                          borderColor: t.done ? 'var(--knob-bg)' : 'var(--line-strong)',
-                          background: t.done ? 'var(--knob-bg)' : 'transparent',
-                          color: 'var(--knob-ink)',
+                          borderColor: 'var(--border-ink)',
+                          background: t.done ? '#1a56ff' : 'var(--surface)',
+                          color: '#ffffff',
                         }}
                         aria-label={t.done ? '取消完成' : '完成任务'}
                       >
-                        {t.done && <Check size={13} strokeWidth={2.8} />}
+                        {t.done && <Check size={14} strokeWidth={3} />}
                       </button>
 
                       <div className="min-w-0 flex-1">
                         <div
-                          className="text-[14.5px] font-medium"
+                          className="text-[14px] font-bold"
                           style={{
                             color: t.done ? 'var(--muted)' : 'var(--text)',
                             textDecoration: t.done ? 'line-through' : 'none',
@@ -638,19 +645,19 @@ export const PlanPage: React.FC = () => {
                         >
                           {t.title}
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                           <span
-                            className="rounded-full px-2 py-0.5 font-semibold"
-                            style={{ background: pm.bg, color: pm.color }}
+                            className="border-2 border-[var(--border-ink)] px-1.5 py-0.5 font-mono-index text-[10px] font-black"
+                            style={{ background: pm.bg, color: pm.ink }}
                           >
                             {pm.label}
                           </span>
                           {t.timeSlot && (
                             <span
-                              className="font-mono-index inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold"
+                              className="font-mono-index inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-black"
                               style={{
-                                background: t.done ? 'var(--surface-3)' : 'var(--knob-bg)',
-                                color: t.done ? 'var(--muted)' : 'var(--knob-ink)',
+                                background: t.done ? 'var(--surface-3)' : '#0a0a0a',
+                                color: t.done ? 'var(--muted)' : '#ffe600',
                               }}
                             >
                               <Clock size={10} />
@@ -658,7 +665,7 @@ export const PlanPage: React.FC = () => {
                             </span>
                           )}
                           {linkedGoal && (
-                            <span style={{ color: 'var(--secondary)' }}>🎯 {linkedGoal.title}</span>
+                            <span className="font-bold text-[#1a56ff]">🎯 {linkedGoal.title}</span>
                           )}
                         </div>
                       </div>
@@ -681,39 +688,41 @@ export const PlanPage: React.FC = () => {
         </div>
 
         {/* 右列：长期目标 */}
-        <section className="card h-fit p-5 lg:col-span-5">
+        <section className="nb-box h-fit p-4 sm:p-5 lg:col-span-5">
           <div className="mb-4 flex items-end justify-between">
             <div>
               <div className="th-label">LONG-TERM · GOALS</div>
-              <h2 className="font-serif-editorial mt-0.5 text-[20px] font-semibold" style={{ color: 'var(--text)' }}>
-                长期目标
-              </h2>
+              <h2 className="font-display mt-0.5 text-[20px] font-black">长期目标</h2>
             </div>
             <button
               type="button"
               onClick={() => setShowGoalForm((v) => !v)}
-              className="btn-ghost !min-h-[32px] !px-3 !py-1 !text-[12px]"
+              className="nb-btn bg-[#ffe600] px-3 py-1.5 font-mono-index text-[11.5px] text-black"
             >
-              <Plus size={13} />
+              <Plus size={13} strokeWidth={3} />
               {showGoalForm ? '收起' : '新建'}
             </button>
           </div>
 
           {showGoalForm && (
-            <form onSubmit={handleAddGoal} className="card-subtle mb-4 space-y-2.5 p-3">
+            <form
+              onSubmit={handleAddGoal}
+              className="mb-4 space-y-2.5 border-2 p-3"
+              style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
+            >
               <input
                 type="text"
                 value={gTitle}
                 onChange={(e) => setGTitle(e.target.value)}
                 placeholder="目标名称（如：雅思 7.0 / 减脂 5kg）"
-                className="input-field !bg-[var(--surface)]"
+                className="nb-input"
                 required
               />
               <div className="flex gap-2">
                 <select
                   value={gCat}
                   onChange={(e) => setGCat(e.target.value as GoalItem['category'])}
-                  className="input-field flex-1 !py-2 !text-[12.5px]"
+                  className="nb-input flex-1 !py-2 !text-[12.5px]"
                 >
                   {Object.entries(GOAL_CAT_LABEL).map(([k, v]) => (
                     <option key={k} value={k}>
@@ -725,10 +734,10 @@ export const PlanPage: React.FC = () => {
                   type="date"
                   value={gDeadline}
                   onChange={(e) => setGDeadline(e.target.value)}
-                  className="input-field flex-1 !py-2 !text-[12.5px]"
+                  className="nb-input flex-1 !py-2 !text-[12.5px]"
                 />
               </div>
-              <button type="submit" className="btn-primary w-full !text-[13px]">
+              <button type="submit" className="nb-btn w-full bg-[#1a56ff] py-2 text-[13px] text-white">
                 创建长期目标
               </button>
             </form>
@@ -736,8 +745,8 @@ export const PlanPage: React.FC = () => {
 
           {goals.length === 0 ? (
             <div
-              className="rounded-[18px] border border-dashed py-8 text-center text-[13px]"
-              style={{ borderColor: 'var(--line-strong)', color: 'var(--muted)' }}
+              className="border-2 border-dashed py-8 text-center text-[13px] font-semibold"
+              style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
             >
               还没有长期目标。拆成 3~5 个阶段里程碑，每天推进一步。
             </div>
@@ -749,28 +758,23 @@ export const PlanPage: React.FC = () => {
                 const pct = msTotal > 0 ? Math.round((msDone / msTotal) * 100) : 0;
 
                 return (
-                  <div key={g.id} className="card-subtle p-4">
+                  <div key={g.id} className="nb-box-sm p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="th-label !text-[9.5px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="nb-tag bg-[#0a0a0a] text-[#ffe600]">
                             N° {String(gi + 1).padStart(2, '0')}
                           </span>
-                          <span
-                            className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                            style={{ background: 'var(--secondary-soft)', color: 'var(--secondary)' }}
-                          >
+                          <span className="nb-tag bg-[#1a56ff] text-white">
                             {GOAL_CAT_LABEL[g.category]}
                           </span>
                           {g.deadline && (
-                            <span className="font-mono-index text-[10.5px]" style={{ color: 'var(--muted)' }}>
+                            <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
                               {g.deadline}
                             </span>
                           )}
                         </div>
-                        <div className="font-serif-editorial mt-1.5 text-[16px] font-semibold" style={{ color: 'var(--text)' }}>
-                          {g.title}
-                        </div>
+                        <div className="font-display mt-2 text-[16px] font-black">{g.title}</div>
                       </div>
                       <button
                         type="button"
@@ -785,13 +789,13 @@ export const PlanPage: React.FC = () => {
 
                     {msTotal > 0 && (
                       <div className="mt-2.5 flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--track)' }}>
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{ width: `${pct}%`, background: 'var(--secondary)' }}
-                          />
+                        <div
+                          className="h-2.5 flex-1 border-2"
+                          style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
+                        >
+                          <div className="h-full bg-[#1a56ff] transition-all" style={{ width: `${pct}%` }} />
                         </div>
-                        <span className="font-mono-index text-[11px]" style={{ color: 'var(--muted)' }}>
+                        <span className="font-mono-index text-[11px] font-black">
                           {msDone}/{msTotal}
                         </span>
                       </div>
@@ -803,19 +807,19 @@ export const PlanPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleToggleMilestone(g, m.id)}
-                            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                            className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center border-2"
                             style={{
-                              borderColor: m.done ? 'var(--secondary)' : 'var(--line-strong)',
-                              background: m.done ? 'var(--secondary)' : 'transparent',
+                              borderColor: 'var(--border-ink)',
+                              background: m.done ? '#1a56ff' : 'var(--surface)',
                               color: '#fff',
                             }}
                           >
                             {m.done && <Check size={10} strokeWidth={3} />}
                           </button>
                           <span
-                            className="min-w-0 flex-1 truncate"
+                            className="min-w-0 flex-1 truncate font-semibold"
                             style={{
-                              color: m.done ? 'var(--muted)' : 'var(--ink-2)',
+                              color: m.done ? 'var(--muted)' : 'var(--text)',
                               textDecoration: m.done ? 'line-through' : 'none',
                             }}
                           >
@@ -825,8 +829,7 @@ export const PlanPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handlePushMilestoneToDay(g, m.title)}
-                              className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium hover:underline"
-                              style={{ color: 'var(--accent)' }}
+                              className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-mono-index text-[10.5px] font-black text-[#ff2e2e] hover:underline"
                             >
                               <CornerDownRight size={11} />
                               加入日程
@@ -849,7 +852,7 @@ export const PlanPage: React.FC = () => {
                         }
                       }}
                       placeholder="+ 添加阶段里程碑，回车保存"
-                      className="input-field mt-3 !rounded-full !bg-[var(--surface)] !py-1.5 !text-[12.5px]"
+                      className="nb-input mt-3 !py-1.5 !text-[12px]"
                     />
                   </div>
                 );

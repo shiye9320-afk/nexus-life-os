@@ -14,8 +14,7 @@ interface FineBarWaveChartProps {
 }
 
 /**
- * 密集细竖线三色梯度波浪趋势图（致敬 Dribbble · Nixtio Performance Trends）
- * 将每日离散数据通过平滑插值展开为 42 根垂直细线，按阈值以红/琥珀/抹茶绿自然过渡
+ * 方案 A 全幅黑底 42 根包豪斯三色（红 / 电光蓝 / 荧光柠檬黄）密集细竖线波浪趋势图
  */
 export const FineBarWaveChart: React.FC<FineBarWaveChartProps> = ({
   points,
@@ -26,7 +25,6 @@ export const FineBarWaveChart: React.FC<FineBarWaveChartProps> = ({
   const barCount = 42;
   const raw = points.length > 0 ? points.map((p) => p.value) : [0, 0];
 
-  // 余弦平滑插值生成密集波浪曲线（无数据时保持极简柔和基线波纹）
   const hasAnyData = raw.some((v) => v > 0);
   const bars: number[] = [];
   for (let i = 0; i < barCount; i++) {
@@ -36,72 +34,70 @@ export const FineBarWaveChart: React.FC<FineBarWaveChartProps> = ({
     const frac = pos - idx0;
     const smoothT = (1 - Math.cos(frac * Math.PI)) / 2;
     const val = raw[idx0] * (1 - smoothT) + raw[idx1] * smoothT;
-    bars.push(hasAnyData ? Math.max(8, Math.min(100, val)) : 12 + Math.sin(i * 0.45) * 4);
+    bars.push(hasAnyData ? Math.max(10, Math.min(100, val)) : 14 + Math.sin(i * 0.45) * 4);
   }
 
   const colorForVal = (v: number): string => {
-    if (!hasAnyData) return 'var(--line-strong)';
-    if (v >= 72) return '#6db364'; // 抹茶生机绿
-    if (v >= 40) return '#e2a34f'; // 暖琥珀金
-    return '#df7b6b'; // 柔和陶土红
+    if (!hasAnyData) return 'rgba(255,255,255,0.24)';
+    if (v >= 72) return '#ffe600'; // 包豪斯荧光柠檬黄
+    if (v >= 42) return '#1a56ff'; // 包豪斯电光蓝
+    return '#ff2e2e'; // 包豪斯亮红
   };
 
-  // 底部取首、中、尾 3 个日期锚点
   const anchorLeft = points[0]?.label ?? '';
   const anchorMid = points[Math.floor(points.length / 2)]?.label ?? '';
   const anchorRight = points[points.length - 1]?.label ?? '';
 
   return (
-    <div className="card overflow-hidden p-5">
+    <div className="border-[3px] border-[var(--border-ink)] bg-[#0a0a0a] p-4 text-white sm:p-5" style={{ boxShadow: 'var(--shadow-hard)' }}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="th-label">{headlineTag}</div>
-          <div className="font-serif-editorial tabular-nums mt-1 text-[34px] font-semibold leading-none" style={{ color: 'var(--text)' }}>
-            {headlineValue}
+          <div className="font-mono-index text-[10px] font-bold uppercase tracking-widest text-white/60">
+            {headlineTag}
+          </div>
+          <div className="font-mono-index mt-1 flex items-baseline gap-2.5">
+            <span className="text-[32px] font-black leading-none text-white">{headlineValue}</span>
+            <span className="border-2 border-black bg-[#ffe600] px-2 py-0.5 text-[11px] font-black text-black">
+              {rateBadge}
+            </span>
           </div>
         </div>
-        <div className="text-right">
-          <span
-            className="font-mono-index inline-flex items-center rounded-full px-2.5 py-1 text-[12px] font-bold"
-            style={{ background: 'var(--secondary-soft)', color: 'var(--secondary)' }}
-          >
-            {rateBadge}
-          </span>
-          <div className="mt-2 flex items-center justify-end gap-2.5 text-[10px]" style={{ color: 'var(--muted)' }}>
+        <div className="flex flex-col items-end gap-1.5 font-mono-index text-[10px] text-white/75">
+          <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#df7b6b]" />
-              &lt;40
+              <span className="h-2 w-2 bg-[#ff2e2e]" />
+              &lt;42
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#e2a34f]" />
-              ~65
+              <span className="h-2 w-2 bg-[#1a56ff]" />
+              ~70
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#6db364]" />
+              <span className="h-2 w-2 bg-[#ffe600]" />
               ≥72
             </span>
           </div>
         </div>
       </div>
 
-      {/* 42 根密集细竖线波浪区 */}
-      <div className="mt-5 flex h-[112px] items-end justify-between gap-[2px] px-0.5">
+      {/* 42 根密集直角细竖线波浪区 */}
+      <div className="mt-5 flex h-[112px] items-end justify-between gap-[2px]">
         {bars.map((h, i) => (
           <div
             key={i}
-            className="flex-1 rounded-t-full transition-all duration-500"
+            className="flex-1 transition-all duration-500"
             style={{
               height: `${h}%`,
-              background: `linear-gradient(180deg, ${colorForVal(h)} 0%, color-mix(in srgb, ${colorForVal(h)} 20%, transparent) 100%)`,
+              background: colorForVal(h),
             }}
           />
         ))}
       </div>
 
-      <div className="font-mono-index mt-2.5 flex items-center justify-between text-[11px]" style={{ color: 'var(--muted)' }}>
+      <div className="font-mono-index mt-2.5 flex items-center justify-between border-t border-white/20 pt-2 text-[11px] text-white/60">
         <span>{anchorLeft}</span>
         <span>{anchorMid}</span>
-        <span style={{ color: 'var(--text)', fontWeight: 600 }}>{anchorRight}</span>
+        <span className="font-black text-[#ffe600]">{anchorRight}</span>
       </div>
     </div>
   );
