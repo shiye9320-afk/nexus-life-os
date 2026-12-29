@@ -135,9 +135,14 @@ export const MePage: React.FC = () => {
           (dayWater > 0 ? 1 : 0) +
           (workoutScore > 0 ? 1 : 0) +
           (reviewScore > 0 ? 1 : 0);
+        const shortDay = formatShortDay(dk);
+        const [, mmStr, ddStr] = dk.split('-');
         return {
           date: dk,
-          label: formatShortDay(dk).md,
+          label: shortDay.md,
+          monthNum: Number(mmStr),
+          dayNum: ddStr,
+          wk: shortDay.wk,
           value: Math.round(taskScore + waterScore + workoutScore + reviewScore),
           activeCount,
         };
@@ -430,22 +435,36 @@ export const MePage: React.FC = () => {
             />
           </div>
 
-          {/* 14 天热力矩阵 */}
+          {/* 14 天热力矩阵（清爽两位日号 + 星期眉字 + 4 维微点阵，彻底杜绝窄屏挤框） */}
           <div className="nb-box flex flex-col justify-between p-4 sm:p-5 lg:col-span-5">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-[13px] font-black">近 14 日热力图</span>
-              <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
-                任务 · 喝水 · 运动 · 复盘
-              </span>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[14px] font-black">近 14 日热力图</span>
+                <span className="font-mono-index border border-[var(--border-ink)] bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-black" style={{ color: 'var(--muted)' }}>
+                  {dailyScores[0]?.label}–{dailyScores[dailyScores.length - 1]?.label}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 text-[10px] font-bold" style={{ color: 'var(--muted)' }}>
+                <span>少</span>
+                <span className="h-2.5 w-2.5 border border-[var(--border-ink)] bg-[var(--surface-2)]" />
+                <span className="h-2.5 w-2.5 border border-[var(--border-ink)] bg-[rgba(26,86,255,0.28)]" />
+                <span className="h-2.5 w-2.5 border border-[var(--border-ink)] bg-[#1a56ff]" />
+                <span className="h-2.5 w-2.5 border border-[var(--border-ink)] bg-[#ffe600]" />
+                <span className="h-2.5 w-2.5 border border-[var(--border-ink)] bg-[#ff2e2e]" />
+                <span>满</span>
+              </div>
             </div>
-            <div className="grid grid-cols-7 gap-2">
-              {dailyScores.map((d) => {
+
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+              {dailyScores.map((d, idx) => {
                 const sc = d.activeCount;
+                const isToday = d.date === today;
+                const isMonthStart = idx > 0 && d.dayNum === '01';
                 const bg =
                   sc === 0
                     ? 'var(--surface-2)'
                     : sc === 1
-                      ? 'rgba(26, 86, 255, 0.25)'
+                      ? 'rgba(26, 86, 255, 0.24)'
                       : sc === 2
                         ? '#1a56ff'
                         : sc === 3
@@ -457,24 +476,57 @@ export const MePage: React.FC = () => {
                     : sc === 3
                       ? '#0a0a0a'
                       : '#ffffff';
+                const dotOff =
+                  sc === 2 || sc === 4 ? 'rgba(255,255,255,0.28)' : 'rgba(10,10,10,0.14)';
+                const dotOn =
+                  sc === 2 || sc === 4 ? '#ffe600' : sc === 3 ? '#0a0a0a' : '#1a56ff';
+
                 return (
-                  <div
+                  <button
                     key={d.date}
-                    className="font-mono-index flex items-center justify-center border-2 py-2.5 text-[11px] font-black"
+                    type="button"
+                    onClick={() =>
+                      showToast(
+                        `${d.label}（周${d.wk}）· 活跃 ${sc}/4 维 · 综合 ${d.value} 分`,
+                        'info',
+                      )
+                    }
+                    className="relative flex cursor-pointer flex-col items-center justify-center border-2 px-0.5 py-2 transition-transform active:scale-95"
                     style={{
-                      borderColor: 'var(--border-ink)',
+                      borderColor: isToday ? '#ff2e2e' : 'var(--border-ink)',
                       background: bg,
                       color: ink,
+                      boxShadow: isToday ? '2px 2px 0 #ff2e2e' : 'none',
                     }}
-                    title={`${d.date}：活跃维度 ${sc}/4`}
+                    title={`${d.date}（周${d.wk}）：活跃维度 ${sc}/4，综合 ${d.value} 分`}
                   >
-                    {d.label}
-                  </div>
+                    <span
+                      className="text-[9px] font-bold leading-none"
+                      style={{
+                        opacity: isToday ? 1 : 0.62,
+                        color: isToday && sc <= 1 ? '#ff2e2e' : 'inherit',
+                      }}
+                    >
+                      {isToday ? '今' : isMonthStart ? `${d.monthNum}月` : d.wk}
+                    </span>
+                    <span className="font-mono-index mt-1 text-[14px] font-black leading-none">
+                      {Number(d.dayNum)}
+                    </span>
+                    <span className="mt-1.5 flex items-center gap-[2px]" aria-hidden="true">
+                      {[0, 1, 2, 3].map((dot) => (
+                        <span
+                          key={dot}
+                          className="h-[3px] w-[3px]"
+                          style={{ background: dot < sc ? dotOn : dotOff }}
+                        />
+                      ))}
+                    </span>
+                  </button>
                 );
               })}
             </div>
             <div className="mt-3 text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
-              综合分由任务完成（40）+ 饮水达标（30）+ 运动（15）+ 复盘（15）实时合成。
+              点击任意日期可看当日明细；综合分由任务（40）+ 饮水（30）+ 运动（15）+ 复盘（15）合成。
             </div>
           </div>
         </div>

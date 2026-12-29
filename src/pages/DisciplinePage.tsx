@@ -493,15 +493,16 @@ export const DisciplinePage: React.FC = () => {
                 {todayWorkouts.reduce((s, w) => s + w.durationMin, 0)} MIN
               </span>
             </div>
-            <div className="grid grid-cols-7 gap-2">
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
               {last7.map((dk) => {
                 const count = workouts7.filter((w) => w.date === dk && w.done).length;
-                const { md, wk } = formatShortDay(dk);
+                const { wk } = formatShortDay(dk);
+                const dayNum = Number(dk.split('-')[2]);
                 const isToday = dk === today;
                 return (
                   <div
                     key={dk}
-                    className="flex flex-col items-center border-2 py-2.5"
+                    className="flex flex-col items-center border-2 px-0.5 py-2"
                     style={{
                       background: count > 0 ? '#ffe600' : 'var(--surface-2)',
                       color: count > 0 ? '#0a0a0a' : 'var(--text)',
@@ -509,8 +510,15 @@ export const DisciplinePage: React.FC = () => {
                       boxShadow: count > 0 ? '2px 2px 0 var(--border-ink)' : 'none',
                     }}
                   >
-                    <span className="font-mono-index text-[10px] font-bold">周{wk}</span>
-                    <span className="font-mono-index mt-0.5 text-[12px] font-black">{md}</span>
+                    <span
+                      className="text-[9.5px] font-bold leading-none"
+                      style={{ color: isToday ? '#ff2e2e' : 'inherit', opacity: isToday ? 1 : 0.65 }}
+                    >
+                      {isToday ? '今' : wk}
+                    </span>
+                    <span className="font-mono-index mt-1 text-[14px] font-black leading-none">
+                      {dayNum}
+                    </span>
                     <span
                       className="mt-1.5 flex h-5 w-5 items-center justify-center border-2 border-black"
                       style={{
