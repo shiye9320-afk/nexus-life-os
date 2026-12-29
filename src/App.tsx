@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { AppShell } from './components/AppShell';
+import { AuthModal } from './components/AuthModal';
 import { ToastHost } from './components/ToastHost';
 import { TodayPage } from './pages/TodayPage';
 import { PlanPage } from './pages/PlanPage';
@@ -10,6 +11,13 @@ import { DisciplinePage } from './pages/DisciplinePage';
 import { GrowthPage } from './pages/GrowthPage';
 import { MePage } from './pages/MePage';
 import { ensureInitialized } from './lib/db';
+import {
+  getAuthSession,
+  subscribeAuthModalOpen,
+  subscribeAuthSession,
+  type AuthModalInitialTab,
+  type AuthSession,
+} from './lib/auth';
 import { applyTheme, getSavedThemePreference, initSystemBindings } from './lib/theme';
 import { showToast } from './lib/toast';
 
@@ -65,17 +73,43 @@ const AnimatedRoutes: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  const [session, setSession] = useState<AuthSession>(() => getAuthSession());
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<AuthModalInitialTab>('login');
+
   useEffect(() => {
     applyTheme(getSavedThemePreference());
-    ensureInitialized().catch(() => undefined);
     return initSystemBindings();
   }, []);
 
+  useEffect(() => {
+    const unsubSession = subscribeAuthSession((next) => setSession(next));
+    const unsubModal = subscribeAuthModalOpen((tab) => {
+      setAuthModalTab(tab);
+      setAuthModalOpen(true);
+    });
+    return () => {
+      unsubSession();
+      unsubModal();
+    };
+  }, []);
+
+  useEffect(() => {
+    ensureInitialized().catch(() => undefined);
+  }, [session.sessionRevision]);
+
   return (
     <HashRouter>
-      <AppShell>
+      {/* 以 sessionRevision 作为子树 key：每次登录/切换账号/退出游客瞬间纯净重挂，杜绝跨账号缓存串扰 */}
+      <AppShell key={session.sessionRevision}>
         <AnimatedRoutes />
       </AppShell>
+      <AuthModal
+        open={authModalOpen}
+        initialTab={authModalTab}
+        session={session}
+        onClose={() => setAuthModalOpen(false)}
+      />
       <ToastHost />
     </HashRouter>
   );

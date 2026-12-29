@@ -24,6 +24,13 @@ import {
   subscribeRestTimer,
   type RestTimerSnapshot,
 } from '../lib/restTimer';
+import {
+  getAccountBadgeMeta,
+  getAuthSession,
+  openAuthModal,
+  subscribeAuthSession,
+  type AuthSession,
+} from '../lib/auth';
 
 const NAV_ITEMS: Array<{ to: string; id: NavIconId; label: string; en: string }> = [
   { to: '/', id: 'today', label: '今日', en: 'TODAY' },
@@ -58,8 +65,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     resolveTheme(getSavedThemePreference()),
   );
   const [restSnap, setRestSnap] = useState<RestTimerSnapshot>(() => getRestTimerSnapshot());
+  const [authSession, setAuthSession] = useState<AuthSession>(() => getAuthSession());
 
   useEffect(() => subscribeRestTimer((snap) => setRestSnap(snap)), []);
+  useEffect(() => subscribeAuthSession((next) => setAuthSession(next)), []);
+
+  const accountBadge = getAccountBadgeMeta(authSession.user);
+  const isLoggedIn = authSession.mode === 'user' && authSession.user !== null;
 
   const isOnWorkoutView =
     location.pathname === '/discipline' &&
@@ -135,6 +147,34 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               >
                 💐
               </span>
+            </div>
+          </div>
+        </button>
+
+        {/* 桌面端当前身份卡（游客可直接登录/注册，正式账号可随时切换） */}
+        <button
+          type="button"
+          onClick={() => openAuthModal(isLoggedIn ? 'manage' : 'login')}
+          className="mb-3 flex w-full cursor-pointer items-center gap-2.5 border-[2.5px] px-2.5 py-2 text-left transition-all hover:translate-x-[-1px] hover:translate-y-[-1px]"
+          style={{
+            background: isLoggedIn ? 'var(--surface)' : 'var(--surface-2)',
+            color: 'var(--text)',
+            borderColor: 'var(--border-ink)',
+            boxShadow: '3px 3px 0 var(--border-ink)',
+          }}
+        >
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-black font-mono-index text-[13px] font-black"
+            style={{ background: accountBadge.bg, color: accountBadge.ink }}
+          >
+            {accountBadge.initial}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-black leading-tight">
+              {isLoggedIn ? authSession.user?.nickname : '游客模式'}
+            </div>
+            <div className="mt-0.5 truncate text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
+              {isLoggedIn ? '独立空间 · 点击切换' : '点击登录 / 注册转正'}
             </div>
           </div>
         </button>
@@ -233,13 +273,38 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openAuthModal(isLoggedIn ? 'manage' : 'login')}
+            aria-label={isLoggedIn ? '账号与切换' : '账号登录或注册'}
+            title={isLoggedIn ? `当前账号：${authSession.user?.nickname}` : '当前为游客模式，点击登录或注册'}
+            className="nb-btn h-[34px] max-w-[106px] px-2 text-[11.5px]"
+            style={{
+              background: isLoggedIn ? 'var(--surface)' : '#1a56ff',
+              color: isLoggedIn ? 'var(--text)' : '#ffffff',
+            }}
+          >
+            <span
+              className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center border border-black font-mono-index text-[10px] font-black"
+              style={{
+                background: isLoggedIn ? accountBadge.bg : '#ffe600',
+                color: isLoggedIn ? accountBadge.ink : '#0a0a0a',
+              }}
+            >
+              {accountBadge.initial}
+            </span>
+            <span className="truncate font-black">
+              {isLoggedIn ? authSession.user?.nickname : '登录'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={cycleTheme}
             aria-label="切换主题"
             title={`当前：${activeSkinMeta.label}，点击切换`}
-            className="nb-btn h-[34px] px-2.5 font-mono-index text-[11.5px]"
+            className="nb-btn h-[34px] px-2 font-mono-index text-[11.5px]"
             style={{ background: 'var(--surface)', color: 'var(--text)' }}
           >
             <ActiveSkinIcon size={13} strokeWidth={2.5} />

@@ -14,7 +14,22 @@ import {
   Sun,
   Grid3X3,
   Moon,
+  LogIn,
+  UserPlus,
+  LogOut,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
+import {
+  clearGuestSandbox,
+  getAccountBadgeMeta,
+  getAuthSession,
+  openAuthModal,
+  subscribeAuthSession,
+  switchToGuestMode,
+  updateCurrentAccountProfile,
+  type AuthSession,
+} from '../lib/auth';
 import {
   AI_PROVIDER_PRESETS,
   clearAllData,
@@ -97,7 +112,13 @@ export const MePage: React.FC = () => {
   const [showKey, setShowKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmClearGuest, setConfirmClearGuest] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession>(() => getAuthSession());
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => subscribeAuthSession((next) => setAuthSession(next)), []);
+  const isLoggedIn = authSession.mode === 'user' && authSession.user !== null;
+  const accountBadge = getAccountBadgeMeta(authSession.user);
 
   useEffect(() => {
     if (targetsRow?.value) setTargetsForm(targetsRow.value as UserTargets);
@@ -298,12 +319,16 @@ export const MePage: React.FC = () => {
 
   const handleSaveTargets = async (e: React.FormEvent) => {
     e.preventDefault();
+    const nextNick = targetsForm.nickname.trim() || DEFAULT_TARGETS.nickname;
     await setKv('targets', {
       ...activeTargets,
-      nickname: targetsForm.nickname.trim() || DEFAULT_TARGETS.nickname,
+      nickname: nextNick,
       waterGoalMl: Math.max(500, Number(targetsForm.waterGoalMl) || 1800),
       calorieGoalKcal: Math.max(800, Number(targetsForm.calorieGoalKcal) || 1800),
     });
+    if (authSession.mode === 'user') {
+      await updateCurrentAccountProfile({ nickname: nextNick });
+    }
     showToast('个人日常目标已保存');
   };
 
@@ -392,9 +417,26 @@ export const MePage: React.FC = () => {
   };
 
   const handleClearAll = async () => {
-    await clearAllData();
-    setConfirmClear(false);
-    showToast('已清空本机全部业务数据', 'info');
+    if (isLoggedIn) {
+      await clearAllData();
+      setConfirmClear(false);
+      showToast('已清空当前账号下的全部业务数据', 'info');
+    } else {
+      await clearGuestSandbox();
+      setConfirmClear(false);
+      showToast('已清空游客沙盒的全部体验数据', 'info');
+    }
+  };
+
+  const handleExitToGuest = async () => {
+    await switchToGuestMode();
+    showToast('已退出登录并切回游客体验模式（你的账号数据已安全保留）', 'info');
+  };
+
+  const handleResetGuestQuick = async () => {
+    await clearGuestSandbox();
+    setConfirmClearGuest(false);
+    showToast('游客体验空间已清空重置', 'info');
   };
 
   return (
@@ -405,6 +447,129 @@ export const MePage: React.FC = () => {
           统计
         </span>
       </h1>
+
+      {/* 0. 账号与游客独立空间档案卡 */}
+      <section className="nb-box overflow-hidden p-0">
+        {isLoggedIn && authSession.user ? (
+          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div className="flex items-center gap-3">
+              <span
+                className="flex h-12 w-12 shrink-0 items-center justify-center border-[2.5px] border-black font-mono-index text-[20px] font-black"
+                style={{
+                  background: accountBadge.bg,
+                  color: accountBadge.ink,
+                  boxShadow: '3px 3px 0 var(--border-ink)',
+                }}
+              >
+                {accountBadge.initial}
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-[17px] font-black leading-tight">
+                    {authSession.user.nickname}
+                  </span>
+                  <span className="inline-flex items-center gap-1 border-2 border-black bg-[#00b35c] px-1.5 py-0.5 text-[10.5px] font-black text-white">
+                    <ShieldCheck size={11} strokeWidth={2.8} />
+                    独立隔离空间
+                  </span>
+                </div>
+                <div className="mt-1 font-mono-index text-[12px] font-bold" style={{ color: 'var(--muted)' }}>
+                  @{authSession.user.username} · 本账号数据与其他人及游客完全隔离
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => openAuthModal('manage')}
+                className="nb-btn bg-[#ffe600] px-3 py-2 text-[12px] text-black"
+              >
+                <RefreshCw size={13} strokeWidth={2.8} />
+                管理 / 切换账号
+              </button>
+              <button
+                type="button"
+                onClick={handleExitToGuest}
+                className="nb-btn px-3 py-2 text-[12px]"
+                style={{ background: 'var(--surface-2)', color: 'var(--text)' }}
+              >
+                <LogOut size={13} strokeWidth={2.6} />
+                切回游客
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="border-l-[8px] border-l-[#ffe600] p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center border-[2.5px] border-black bg-[#0a0a0a] font-mono-index text-[17px] font-black text-[#ffe600]">
+                  游
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[16px] font-black leading-tight">游客体验模式</span>
+                    <span className="border-2 border-black bg-[#ffe600] px-1.5 py-0.5 text-[10.5px] font-black text-black">
+                      独立沙盒
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[12px] font-bold leading-snug" style={{ color: 'var(--muted)' }}>
+                    无需登录即可直接打卡；注册正式账号可把当前全部记录一键转正到专属加密空间，换人使用也不串数据。
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className="nb-btn bg-[#1a56ff] px-3.5 py-2 text-[12px] text-white"
+                >
+                  <LogIn size={13} strokeWidth={2.8} />
+                  登录账号
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="nb-btn bg-[#ffe600] px-3.5 py-2 text-[12px] text-black"
+                >
+                  <UserPlus size={13} strokeWidth={2.8} />
+                  注册并转正
+                </button>
+                {!confirmClearGuest ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearGuest(true)}
+                    className="nb-btn px-2.5 py-2 text-[12px] text-[#ff2e2e]"
+                    style={{ background: 'var(--surface-2)' }}
+                  >
+                    <Trash2 size={13} />
+                    清沙盒
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 border-2 border-[#ff2e2e] bg-white px-2 py-1 text-black">
+                    <span className="text-[11px] font-black text-[#ff2e2e]">清游客记录？</span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearGuest(false)}
+                      className="cursor-pointer border border-black bg-[#f4f4f0] px-1.5 py-0.5 text-[10.5px] font-black"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetGuestQuick}
+                      className="cursor-pointer border border-black bg-[#ff2e2e] px-1.5 py-0.5 text-[10.5px] font-black text-white"
+                    >
+                      确定
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* 1. 全幅黑底高对比区块：火焰连击 + 42 线包豪斯三色波浪图 */}
       <section className="space-y-4">
@@ -860,12 +1025,14 @@ export const MePage: React.FC = () => {
                   className="nb-btn w-full bg-white py-2 font-mono-index text-[12px] text-[#ff2e2e]"
                 >
                   <Trash2 size={14} />
-                  清空本机全部数据
+                  {isLoggedIn ? '清空当前账号全部数据' : '清空游客沙盒全部数据'}
                 </button>
               ) : (
                 <div className="flex items-center justify-between gap-2 border-[2.5px] border-black bg-white px-3 py-2">
                   <span className="text-[12px] font-black text-[#ff2e2e]">
-                    确认清空所有记录？不可撤销
+                    {isLoggedIn
+                      ? '仅清空当前账号数据（不影响其他账号）？'
+                      : '仅清空游客体验记录（不影响正式账号）？'}
                   </span>
                   <div className="flex gap-1.5">
                     <button

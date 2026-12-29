@@ -16,11 +16,18 @@ import type {
 } from '../types/models';
 import { toDateKey } from './date';
 
+/** 游客沙盒（暨历史默认库）库名：严格保留原库名确保老用户升级数据零丢失 */
+export const GUEST_DB_NAME = 'nexus-life-os';
+/** 当前账号会话存储键（仅用于决定首屏挂载哪个隔离 IndexedDB，不存明文密码） */
+export const AUTH_SESSION_STORAGE_KEY = 'roseonly-auth-session-v1';
+
 /**
- * NEXUS Life OS 本地数据库（IndexedDB / Dexie）
- * 所有数据完全存储于用户本机浏览器，不经任何后端服务器。
+ * Roseonly💐 本地多账号隔离数据库（IndexedDB / Dexie）
+ * - 游客模式使用独立沙盒库 `nexus-life-os`
+ * - 每个正式注册账号拥有物理隔离的专属数据库 `nexus-life-os__u_<id>`
+ * - 所有数据完全存储于用户本机设备，不经任何后端服务器
  */
-class NexusLifeDB extends Dexie {
+export class NexusLifeDB extends Dexie {
   tasks!: EntityTable<TaskItem, 'id'>;
   goals!: EntityTable<GoalItem, 'id'>;
   countdowns!: EntityTable<CountdownItem, 'id'>;
@@ -32,8 +39,8 @@ class NexusLifeDB extends Dexie {
   reviews!: EntityTable<DailyReviewItem, 'id'>;
   kv!: EntityTable<KvItem, 'key'>;
 
-  constructor() {
-    super('nexus-life-os');
+  constructor(dbName: string = GUEST_DB_NAME) {
+    super(dbName);
     this.version(1).stores({
       tasks: 'id, date, done, order, goalId',
       goals: 'id, status, category, createdAt',
@@ -49,7 +56,212 @@ class NexusLifeDB extends Dexie {
   }
 }
 
-export const db = new NexusLifeDB();
+/** 根据本地持久化会话同步决定首屏连接的隔离数据库名 */
+function resolveInitialDbName(): string {
+  try {
+    if (typeof localStorage === 'undefined') return GUEST_DB_NAME;
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return GUEST_DB_NAME;
+    const parsed = JSON.parse(raw) as { mode?: string; dbName?: string };
+    if (
+      parsed.mode === 'user' &&
+      typeof parsed.dbName === 'string' &&
+      parsed.dbName.startsWith('nexus-life-os__u_')
+    ) {
+      return parsed.dbName;
+    }
+  } catch {
+    // 会话损坏时安全降级为游客沙盒库
+  }
+  return GUEST_DB_NAME;
+}
+
+let activeDbName = resolveInitialDbName();
+let activeDb: NexusLifeDB = new NexusLifeDB(activeDbName);
+
+/**
+ * 全局动态数据库代理：永远指向当前已登录账号或游客沙盒对应的 Dexie 实例。
+ * 切换账号时由 App 根节点的 sessionRevision key 触发整树重挂，确保 useLiveQuery 零串扰。
+ */
+export const db: NexusLifeDB = new Proxy({} as NexusLifeDB, {
+  get(_target, prop) {
+    const value = Reflect.get(activeDb, prop, activeDb);
+    return typeof value === 'function' ? value.bind(activeDb) : value;
+  },
+  set(_target, prop, value) {
+    return Reflect.set(activeDb, prop, value, activeDb);
+  },
+  has(_target, prop) {
+    return prop in activeDb;
+  },
+});
+
+export function getActiveDbName(): string {
+  return activeDbName;
+}
+
+/** 切换当前活跃数据库（用于登录 / 切号 / 退回游客模式） */
+export async function switchActiveDatabase(nextDbName: string): Promise<void> {
+  const target = nextDbName.trim() || GUEST_DB_NAME;
+  if (target !== activeDbName) {
+    try {
+      activeDb.close();
+    } catch {
+      // 忽略关闭异常
+    }
+    activeDbName = target;
+    activeDb = new NexusLifeDB(target);
+  }
+  await activeDb.open();
+  await ensureInitialized();
+}
+
+/** 统计指定隔离库中已有业务记录总数（用于游客转正提示与账号档案展示） */
+export async function countDatabaseRecords(targetDbName?: string): Promise<number> {
+  const name = targetDbName || activeDbName;
+  const isCurrent = name === activeDbName;
+  const conn = isCurrent ? activeDb : new NexusLifeDB(name);
+  try {
+    await conn.open();
+    const counts = await Promise.all([
+      conn.tasks.count(),
+      conn.goals.count(),
+      conn.countdowns.count(),
+      conn.waterLogs.count(),
+      conn.meals.count(),
+      conn.workouts.count(),
+      conn.transactions.count(),
+      conn.notes.count(),
+      conn.reviews.count(),
+    ]);
+    // 自定义课表或体测也计入有效记录，避免老用户仅改了课表却显示 0 条
+    const customPlan = await conn.kv.get('custom-fitness-plan');
+    const bodyMetrics = await conn.kv.get('body-metrics');
+    const extra =
+      (customPlan?.value ? 1 : 0) +
+      (Array.isArray(bodyMetrics?.value) ? bodyMetrics.value.length : 0);
+    return counts.reduce((sum, n) => sum + n, 0) + extra;
+  } finally {
+    if (!isCurrent) {
+      conn.close();
+    }
+  }
+}
+
+/** 将源数据库全部 10 张表无损深拷贝至目标数据库（用于游客一键转正） */
+export async function cloneDatabaseData(fromDbName: string, toDbName: string): Promise<number> {
+  if (fromDbName === toDbName) return 0;
+  const srcIsCurrent = fromDbName === activeDbName;
+  const dstIsCurrent = toDbName === activeDbName;
+  const src = srcIsCurrent ? activeDb : new NexusLifeDB(fromDbName);
+  const dst = dstIsCurrent ? activeDb : new NexusLifeDB(toDbName);
+
+  try {
+    await src.open();
+    await dst.open();
+
+    const [tasks, goals, countdowns, waterLogs, meals, workouts, transactions, notes, reviews, kv] =
+      await Promise.all([
+        src.tasks.toArray(),
+        src.goals.toArray(),
+        src.countdowns.toArray(),
+        src.waterLogs.toArray(),
+        src.meals.toArray(),
+        src.workouts.toArray(),
+        src.transactions.toArray(),
+        src.notes.toArray(),
+        src.reviews.toArray(),
+        src.kv.toArray(),
+      ]);
+
+    await dst.transaction(
+      'rw',
+      [
+        dst.tasks,
+        dst.goals,
+        dst.countdowns,
+        dst.waterLogs,
+        dst.meals,
+        dst.workouts,
+        dst.transactions,
+        dst.notes,
+        dst.reviews,
+        dst.kv,
+      ],
+      async () => {
+        if (tasks.length) await dst.tasks.bulkPut(tasks);
+        if (goals.length) await dst.goals.bulkPut(goals);
+        if (countdowns.length) await dst.countdowns.bulkPut(countdowns);
+        if (waterLogs.length) await dst.waterLogs.bulkPut(waterLogs);
+        if (meals.length) await dst.meals.bulkPut(meals);
+        if (workouts.length) await dst.workouts.bulkPut(workouts);
+        if (transactions.length) await dst.transactions.bulkPut(transactions);
+        if (notes.length) await dst.notes.bulkPut(notes);
+        if (reviews.length) await dst.reviews.bulkPut(reviews);
+        if (kv.length) await dst.kv.bulkPut(kv);
+      },
+    );
+
+    return (
+      tasks.length +
+      goals.length +
+      countdowns.length +
+      waterLogs.length +
+      meals.length +
+      workouts.length +
+      transactions.length +
+      notes.length +
+      reviews.length
+    );
+  } finally {
+    if (!srcIsCurrent) src.close();
+    if (!dstIsCurrent) dst.close();
+  }
+}
+
+/** 清空指定数据库全部业务表与 KV 并重建初始配置 */
+export async function resetDatabaseByName(targetDbName: string): Promise<void> {
+  const isCurrent = targetDbName === activeDbName;
+  const conn = isCurrent ? activeDb : new NexusLifeDB(targetDbName);
+  try {
+    await conn.open();
+    await Promise.all([
+      conn.tasks.clear(),
+      conn.goals.clear(),
+      conn.countdowns.clear(),
+      conn.waterLogs.clear(),
+      conn.meals.clear(),
+      conn.workouts.clear(),
+      conn.transactions.clear(),
+      conn.notes.clear(),
+      conn.reviews.clear(),
+      conn.kv.clear(),
+    ]);
+    await conn.kv.put({ key: 'targets', value: DEFAULT_TARGETS });
+    await conn.kv.put({ key: 'aiConfig', value: DEFAULT_AI_CONFIG });
+    await conn.kv.put({ key: 'inited', value: true });
+  } finally {
+    if (!isCurrent) conn.close();
+  }
+}
+
+/** 物理删除已注销账号的专属数据库 */
+export async function deleteDatabaseByName(targetDbName: string): Promise<void> {
+  if (targetDbName === GUEST_DB_NAME) {
+    await resetDatabaseByName(GUEST_DB_NAME);
+    return;
+  }
+  if (targetDbName === activeDbName) {
+    try {
+      activeDb.close();
+    } catch {
+      // 忽略
+    }
+    activeDbName = GUEST_DB_NAME;
+    activeDb = new NexusLifeDB(GUEST_DB_NAME);
+  }
+  await Dexie.delete(targetDbName);
+}
 
 export const DEFAULT_TARGETS: UserTargets = {
   waterGoalMl: 1800,
