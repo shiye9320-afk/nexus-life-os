@@ -87,9 +87,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       >
         <div className="mb-6 flex items-center gap-2.5 px-1">
           <img
-            src="./icons/icon-192.png"
+            src="./icons/icon-192.png?v=5"
             alt="NEXUS"
-            className="h-9 w-9 border-2 border-[var(--border-ink)]"
+            className="block h-9 w-9 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover"
           />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -187,9 +187,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       >
         <div className="flex items-center gap-2">
           <img
-            src="./icons/icon-192.png"
+            src="./icons/icon-192.png?v=5"
             alt="NEXUS"
-            className="h-7 w-7 border-2 border-[var(--border-ink)]"
+            className="block h-8 w-8 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover"
           />
           <div className="flex items-center gap-1.5">
             <span className="font-display text-[20px] font-black leading-none tracking-tight">

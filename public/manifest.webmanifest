@@ -21,10 +21,10 @@
   "dir": "ltr",
   "categories": ["productivity", "lifestyle", "health"],
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/icon-192.png?v=5", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png?v=5", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-192.png?v=5", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-maskable-512.png?v=5", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     {
@@ -32,28 +32,28 @@
       "short_name": "计划",
       "description": "查看点阵月历、行动清单、长期目标与 AI 空档排程",
       "url": "./#/plan",
-      "icons": [{ "src": "icons/shortcut-plan.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "icons/shortcut-plan.png?v=5", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "身体自律",
       "short_name": "自律",
       "description": "喝水动态水位、饮食热量与运动跟练打卡",
       "url": "./#/discipline",
-      "icons": [{ "src": "icons/shortcut-discipline.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "icons/shortcut-discipline.png?v=5", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "每日复盘",
       "short_name": "复盘",
       "description": "花 3 分钟复盘今日成果、状态与明日焦点",
       "url": "./#/growth?tab=review",
-      "icons": [{ "src": "icons/shortcut-review.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "icons/shortcut-review.png?v=5", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "灵光笔记",
       "short_name": "笔记",
       "description": "随时记下闪念、灵感与学习备忘",
       "url": "./#/growth?tab=notes",
-      "icons": [{ "src": "icons/shortcut-growth.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "icons/shortcut-growth.png?v=5", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }
