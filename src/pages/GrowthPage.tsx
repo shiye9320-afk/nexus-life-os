@@ -229,28 +229,23 @@ export const GrowthPage: React.FC = () => {
     <div className="fade-up space-y-5">
       {/* 头部标题 + 右上角双段硬边切换器（3分钟复盘 / 灵光笔记） */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="th-label">
-            {tab === 'review' ? 'DAILY REFLECTION · GROWTH' : 'QUICK NOTES & IDEAS'}
-          </div>
-          <h1 className="font-display mt-1 text-[28px] font-black leading-none">
-            {tab === 'review' ? (
-              <>
-                今日{' '}
-                <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ff2e2e] px-2 py-0.5 text-white">
-                  复盘
-                </span>
-              </>
-            ) : (
-              <>
-                灵光{' '}
-                <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ffe600] px-2 py-0.5 text-black">
-                  笔记
-                </span>
-              </>
-            )}
-          </h1>
-        </div>
+        <h1 className="font-display text-[28px] font-black leading-none">
+          {tab === 'review' ? (
+            <>
+              今日{' '}
+              <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ff2e2e] px-2 py-0.5 text-white">
+                复盘
+              </span>
+            </>
+          ) : (
+            <>
+              灵光{' '}
+              <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ffe600] px-2 py-0.5 text-black">
+                笔记
+              </span>
+            </>
+          )}
+        </h1>
 
         <div
           className="inline-flex border-[2.5px]"
@@ -291,9 +286,7 @@ export const GrowthPage: React.FC = () => {
             style={{ borderColor: 'var(--border-ink)' }}
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-index text-[10.5px] font-bold uppercase tracking-widest text-white/65">
-                OBJECTIVE SNAPSHOT · 自动同步当日数据
-              </span>
+              <span className="text-[12px] font-black text-white/80">当日数据快照</span>
               <div className="inline-flex items-center gap-1 border-2 border-white/40 bg-[#161616] px-1 py-0.5">
                 <button
                   type="button"
@@ -353,8 +346,8 @@ export const GrowthPage: React.FC = () => {
               {/* ② 身心状态硬边块 */}
               <section className="nb-box space-y-4 p-4 sm:p-5">
                 <div className="flex items-center justify-between">
-                  <span className="th-label">STATUS CHECK · 身心状态</span>
-                  <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
+                  <h2 className="font-display text-[17px] font-black">身心状态</h2>
+                  <span className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
                     点选即记
                   </span>
                 </div>
@@ -452,7 +445,7 @@ export const GrowthPage: React.FC = () => {
               {/* ③ 复盘三问 + 明日焦点 */}
               <section className="nb-box space-y-4 p-4 sm:p-5">
                 <div className="flex items-center justify-between">
-                  <span className="th-label">3-MIN PROMPTS · 复盘三问</span>
+                  <h2 className="font-display text-[17px] font-black">复盘三问</h2>
                   <span
                     className="nb-tag"
                     style={{
@@ -545,9 +538,9 @@ export const GrowthPage: React.FC = () => {
                     className="border-[2.5px] bg-[#0a0a0a] p-4 text-white"
                     style={{ borderColor: 'var(--border-ink)' }}
                   >
-                    <div className="mb-1.5 flex items-center gap-1.5 font-mono-index text-[10.5px] font-black text-[#ffe600]">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-black text-[#ffe600]">
                       <Sparkles size={12} />
-                      REFLECTION INSIGHT · 复盘洞察
+                      复盘洞察
                     </div>
                     <p className="text-[13.5px] leading-relaxed text-white/90">{aiInsight}</p>
                   </div>
@@ -578,10 +571,7 @@ export const GrowthPage: React.FC = () => {
 
             {/* 右列：最近复盘档案 */}
             <section className="nb-box h-fit space-y-3 p-4 sm:p-5 lg:col-span-4">
-              <div>
-                <div className="th-label">HISTORY · ARCHIVE</div>
-                <h2 className="font-display mt-0.5 text-[19px] font-black">最近复盘档案</h2>
-              </div>
+              <h2 className="font-display text-[19px] font-black">最近复盘档案</h2>
 
               {recentReviews.length === 0 ? (
                 <div
@@ -637,7 +627,7 @@ export const GrowthPage: React.FC = () => {
       {tab === 'notes' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <section className="nb-box h-fit space-y-3.5 p-4 sm:p-5 lg:col-span-5">
-            <div className="th-label">NEW ENTRY · 快速闪念</div>
+            <h2 className="font-display text-[18px] font-black">快速闪念</h2>
             <div className="grid grid-cols-4 gap-1.5">
               {(Object.keys(NOTE_TYPES) as NoteType[]).map((nt) => {
                 const active = noteType === nt;

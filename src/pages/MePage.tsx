@@ -237,7 +237,7 @@ export const MePage: React.FC = () => {
 
   const kpiCards = [
     {
-      tag: '7D TASKS',
+      tag: '近 7 日任务',
       value: curr7Tasks.length > 0 ? `${currTaskRate}%` : '—',
       sub: `完成 ${curr7Tasks.filter((t) => t.done).length}/${curr7Tasks.length} 项`,
       delta: taskDelta,
@@ -245,7 +245,7 @@ export const MePage: React.FC = () => {
       barColor: '#ff2e2e',
     },
     {
-      tag: '7D REVIEWS',
+      tag: '近 7 日复盘',
       value: `${curr7Reviews.length} 天`,
       sub: `共 ${totalNotes} 条灵光笔记`,
       delta: reviewDelta,
@@ -253,7 +253,7 @@ export const MePage: React.FC = () => {
       barColor: '#1a56ff',
     },
     {
-      tag: 'AVG SLEEP',
+      tag: '平均睡眠',
       value: curr7Reviews.length > 0 ? `${currSleepNum.toFixed(1)} h` : '—',
       sub: '建议 7.5 ~ 8.5 h',
       delta: sleepDelta,
@@ -261,7 +261,7 @@ export const MePage: React.FC = () => {
       barColor: '#ffe600',
     },
     {
-      tag: 'AVG ENERGY',
+      tag: '平均精力',
       value: curr7Reviews.length > 0 ? `${currEnergyNum.toFixed(1)} / 5` : '—',
       sub: '近 7 日状态均值',
       delta: energyDelta,
@@ -394,15 +394,12 @@ export const MePage: React.FC = () => {
 
   return (
     <div className="fade-up space-y-5">
-      <div>
-        <div className="th-label">INSIGHTS · STREAK · SETTINGS</div>
-        <h1 className="font-display mt-1 text-[28px] font-black leading-none">
-          我的与{' '}
-          <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ffe600] px-2 py-0.5 text-black">
-            统计
-          </span>
-        </h1>
-      </div>
+      <h1 className="font-display text-[28px] font-black leading-none">
+        我的与{' '}
+        <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#ffe600] px-2 py-0.5 text-black">
+          统计
+        </span>
+      </h1>
 
       {/* 1. 全幅黑底高对比区块：火焰连击 + 42 线包豪斯三色波浪图 */}
       <section className="space-y-4">
@@ -421,7 +418,7 @@ export const MePage: React.FC = () => {
           <div className="lg:col-span-7">
             <FineBarWaveChart
               points={dailyScores.map((d) => ({ label: d.label, value: d.value }))}
-              headlineTag="14-DAY DISCIPLINE WAVE"
+              headlineTag="近 14 日自律曲线"
               headlineValue={`${curr7AvgScore} 分`}
               rateBadge={
                 waveDelta.text === '待记录'
@@ -436,7 +433,7 @@ export const MePage: React.FC = () => {
           {/* 14 天热力矩阵 */}
           <div className="nb-box flex flex-col justify-between p-4 sm:p-5 lg:col-span-5">
             <div className="mb-3 flex items-center justify-between">
-              <span className="th-label">14-DAY HEATMAP</span>
+              <span className="text-[13px] font-black">近 14 日热力图</span>
               <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
                 任务 · 喝水 · 运动 · 复盘
               </span>
@@ -498,7 +495,9 @@ export const MePage: React.FC = () => {
                 className="nb-box relative flex flex-col justify-between overflow-hidden p-3.5 pb-4"
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="th-label !text-[9.5px]">{k.tag}</span>
+                  <span className="text-[11.5px] font-black" style={{ color: 'var(--muted)' }}>
+                    {k.tag}
+                  </span>
                   <span
                     className="font-mono-index border border-[var(--border-ink)] px-1.5 py-0.5 text-[9.5px] font-black"
                     style={badgeStyle}
@@ -534,24 +533,27 @@ export const MePage: React.FC = () => {
         {/* 2. 主题切换 + 个人日常目标（无预算） */}
         <div className="space-y-5 lg:col-span-6">
           <section className="nb-box space-y-3.5 p-4 sm:p-5">
-            <div className="flex items-end justify-between gap-2">
-              <div>
-                <div className="th-label">APPEARANCE · THEME</div>
-                <h2 className="font-display mt-0.5 text-[19px] font-black">包豪斯主题切换</h2>
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-[19px] font-black">主题外观</h2>
               <span className="nb-tag bg-[#0a0a0a] text-[#ffe600]">
-                {themePref === 'system' ? 'AUTO' : resolvedTheme.toUpperCase()}
+                {themePref === 'system'
+                  ? '跟随系统'
+                  : resolvedTheme === 'paper'
+                    ? '纯白'
+                    : resolvedTheme === 'matcha'
+                      ? '米白'
+                      : '暗夜'}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { id: 'paper', label: '纯白', sub: 'BRUTAL', Icon: Sun },
-                  { id: 'matcha', label: '米白', sub: 'GRID', Icon: Grid3X3 },
-                  { id: 'dark', label: '暗夜', sub: 'NOIR', Icon: Moon },
+                  { id: 'paper', label: '纯白', Icon: Sun },
+                  { id: 'matcha', label: '米白', Icon: Grid3X3 },
+                  { id: 'dark', label: '暗夜', Icon: Moon },
                 ] as const
-              ).map(({ id, label, sub, Icon }) => {
+              ).map(({ id, label, Icon }) => {
                 const active = resolvedTheme === id && themePref !== 'system';
                 return (
                   <button
@@ -571,7 +573,6 @@ export const MePage: React.FC = () => {
                   >
                     <Icon size={15} strokeWidth={2.6} />
                     <span className="text-[13px] font-black">{label}</span>
-                    <span className="font-mono-index text-[9px] font-bold opacity-80">{sub}</span>
                   </button>
                 );
               })}
@@ -642,10 +643,7 @@ export const MePage: React.FC = () => {
           </section>
 
           <section className="nb-box space-y-3.5 p-4 sm:p-5">
-            <div>
-              <div className="th-label">DAILY TARGETS</div>
-              <h2 className="font-display mt-0.5 text-[19px] font-black">个人日常目标</h2>
-            </div>
+            <h2 className="font-display text-[19px] font-black">个人日常目标</h2>
             <form onSubmit={handleSaveTargets} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11.5px] font-black">称呼昵称</label>
@@ -689,12 +687,9 @@ export const MePage: React.FC = () => {
         {/* 3. AI 接口配置 + 荧光黄本地数据主权区 */}
         <div className="space-y-5 lg:col-span-6">
           <section className="nb-box space-y-3.5 p-4 sm:p-5">
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="th-label">AI MODEL CONFIG</div>
-                <h2 className="font-display mt-0.5 text-[19px] font-black">AI 助手接口（可选）</h2>
-              </div>
-              <span className="nb-tag bg-[#1a56ff] text-white">LOCAL ONLY</span>
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[19px] font-black">AI 助手接口（可选）</h2>
+              <span className="nb-tag bg-[#1a56ff] text-white">仅存本机</span>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -771,14 +766,9 @@ export const MePage: React.FC = () => {
 
           {/* 方案 A 招牌全幅荧光柠檬黄「本地数据主权」区 */}
           <section className="nb-box space-y-3.5 !bg-[#ffe600] p-4 text-black sm:p-5">
-            <div>
-              <div className="font-mono-index text-[10px] font-black uppercase tracking-widest text-black/70">
-                DATA SOVEREIGNTY · 本地数据主权
-              </div>
-              <h2 className="font-display mt-0.5 text-[19px] font-black text-black">
-                备份导出与通知测试
-              </h2>
-            </div>
+            <h2 className="font-display text-[19px] font-black text-black">
+              本地数据备份与通知测试
+            </h2>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button type="button" onClick={handleExportJson} className="nb-btn bg-white py-2.5 font-mono-index text-[12px] text-black">

@@ -128,7 +128,7 @@ export const CommandSheet: React.FC<CommandSheetProps> = ({ open, onClose }) => 
       >
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="nb-tag bg-[#ffe600] text-black">QUICK COMMAND · ⌘K</span>
+            <span className="nb-tag bg-[#ffe600] text-black">快捷指令 · ⌘K</span>
           </div>
           <button
             type="button"
@@ -181,7 +181,7 @@ export const CommandSheet: React.FC<CommandSheetProps> = ({ open, onClose }) => 
                   </span>
                   <span className="text-[13px] font-bold">{act.label}</span>
                 </span>
-                <span className="th-label !text-[9.5px]">{act.hint}</span>
+                <ArrowRight size={13} strokeWidth={2.6} style={{ color: 'var(--muted)' }} />
               </button>
             );
           })}
@@ -192,7 +192,7 @@ export const CommandSheet: React.FC<CommandSheetProps> = ({ open, onClose }) => 
           className="mt-3.5 flex items-center justify-between gap-2 border-t-2 pt-3"
           style={{ borderColor: 'var(--border-ink)' }}
         >
-          <span className="th-label !text-[9.5px]">THEME</span>
+          <span className="text-[11.5px] font-black" style={{ color: 'var(--muted)' }}>主题</span>
           <div className="flex gap-1.5">
             {(
               [

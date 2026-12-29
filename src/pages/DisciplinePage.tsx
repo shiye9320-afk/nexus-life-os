@@ -158,16 +158,13 @@ export const DisciplinePage: React.FC = () => {
     <div className="fade-up space-y-5">
       {/* 头部标题 + 方案 A 双段直角切换器 */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="th-label">HYDRATION · DIET · WORKOUT</div>
-          <h1 className="font-display mt-1 text-[28px] font-black leading-none">
-            身体{' '}
-            <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#1a56ff] px-2 py-0.5 text-white">
-              自律
-            </span>{' '}
-            打卡
-          </h1>
-        </div>
+        <h1 className="font-display text-[28px] font-black leading-none">
+          身体{' '}
+          <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#1a56ff] px-2 py-0.5 text-white">
+            自律
+          </span>{' '}
+          打卡
+        </h1>
 
         <div
           className="inline-flex border-[2.5px]"
@@ -284,9 +281,9 @@ export const DisciplinePage: React.FC = () => {
                 style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
               >
                 <div className="mb-3 flex items-center justify-between">
-                  <span className="th-label">7-DAY HYDRATION</span>
-                  <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
-                    GOAL {targets.waterGoalMl}ML
+                  <span className="text-[12px] font-black">近 7 日饮水</span>
+                  <span className="font-mono-index text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                    目标 {targets.waterGoalMl} ml
                   </span>
                 </div>
                 <div className="grid h-[104px] grid-cols-7 items-end gap-2">
@@ -490,7 +487,7 @@ export const DisciplinePage: React.FC = () => {
         <div className="space-y-5">
           <section className="nb-box p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between">
-              <span className="th-label">WEEKLY TRAINING LOG</span>
+              <span className="text-[13px] font-black">近 7 日运动记录</span>
               <span className="nb-tag bg-[#ffe600] text-black">
                 今日 {todayWorkouts.filter((w) => w.done).length} 项 ·{' '}
                 {todayWorkouts.reduce((s, w) => s + w.durationMin, 0)} MIN

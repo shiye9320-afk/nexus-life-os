@@ -248,15 +248,12 @@ export const PlanPage: React.FC = () => {
     <div className="fade-up space-y-5">
       {/* 头部标题 + 日期控制器 */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="th-label">SWISS GRID · SCHEDULE &amp; GOALS</div>
-          <h1 className="font-display mt-1 text-[28px] font-black leading-none">
-            计划与{' '}
-            <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#1a56ff] px-2 py-0.5 text-white">
-              目标
-            </span>
-          </h1>
-        </div>
+        <h1 className="font-display text-[28px] font-black leading-none">
+          计划与{' '}
+          <span className="inline-block border-[2.5px] border-[var(--border-ink)] bg-[#1a56ff] px-2 py-0.5 text-white">
+            目标
+          </span>
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <div
@@ -306,11 +303,8 @@ export const PlanPage: React.FC = () => {
       {showCalendar && (
         <section className="nb-box p-4 sm:p-5" aria-label="当月极简点阵月历">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <div>
-              <div className="th-label">CALENDAR MATRIX</div>
-              <div className="font-display mt-0.5 text-[19px] font-black">
-                {calMonth.year} 年 {calMonth.month} 月
-              </div>
+            <div className="font-display text-[19px] font-black">
+              {calMonth.year} 年 {calMonth.month} 月
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -433,10 +427,7 @@ export const PlanPage: React.FC = () => {
           {/* AI 自动避冲突空档排程卡 */}
           <section className="nb-box p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="th-label">AI GAP SCHEDULER</div>
-                <div className="font-display mt-0.5 text-[18px] font-black">AI 空档智能排程</div>
-              </div>
+              <div className="font-display text-[18px] font-black">AI 空档智能排程</div>
               <button
                 type="button"
                 onClick={() => setShowAi((v) => !v)}
@@ -530,10 +521,12 @@ export const PlanPage: React.FC = () => {
 
           {/* 行动清单 */}
           <section className="nb-box p-4 sm:p-5">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <div className="th-label">ACTION LIST · {doneCount}/{tasks.length}</div>
-                <h2 className="font-display mt-0.5 text-[20px] font-black">行动清单</h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <h2 className="font-display text-[20px] font-black">行动清单</h2>
+                <span className="font-mono-index text-[12px] font-bold" style={{ color: 'var(--muted)' }}>
+                  {doneCount}/{tasks.length}
+                </span>
               </div>
               {undoneCount > 0 && (
                 <button
@@ -689,11 +682,8 @@ export const PlanPage: React.FC = () => {
 
         {/* 右列：长期目标 */}
         <section className="nb-box h-fit p-4 sm:p-5 lg:col-span-5">
-          <div className="mb-4 flex items-end justify-between">
-            <div>
-              <div className="th-label">LONG-TERM · GOALS</div>
-              <h2 className="font-display mt-0.5 text-[20px] font-black">长期目标</h2>
-            </div>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-display text-[20px] font-black">长期目标</h2>
             <button
               type="button"
               onClick={() => setShowGoalForm((v) => !v)}

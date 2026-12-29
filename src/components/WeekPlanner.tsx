@@ -67,10 +67,9 @@ export const WeekPlanner: React.FC<WeekPlannerProps> = ({
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
-          <div className="th-label !text-[9.5px]">WEEK PLANNER · ← → 逐日切换</div>
           <div
             key={swapTick}
-            className="mose-blur-swap font-display mt-0.5 text-[18px] font-black leading-tight"
+            className="mose-blur-swap font-display text-[18px] font-black leading-tight"
             style={{ color: 'var(--text)' }}
           >
             {monthLabel}

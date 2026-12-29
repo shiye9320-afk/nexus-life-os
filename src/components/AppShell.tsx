@@ -115,7 +115,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 💐
               </span>
             </div>
-            <div className="th-label mt-1.5 !text-[9.5px]">LIFE OS · BRUTAL</div>
           </div>
         </button>
 
@@ -135,7 +134,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </button>
 
         <nav className="flex flex-1 flex-col gap-2" aria-label="主导航">
-          {NAV_ITEMS.map(({ to, id, label, en }) => {
+          {NAV_ITEMS.map(({ to, id, label }) => {
             const isActive =
               to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
             return (
@@ -155,12 +154,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   <NavColorIcon id={id} active={isActive} size={17} />
                   <span className="text-[14px] font-black">{label}</span>
                 </span>
-                <span
-                  className="font-mono-index text-[9.5px] font-black tracking-wider"
-                  style={{ opacity: isActive ? 0.85 : 0.5 }}
-                >
-                  {en}
-                </span>
               </NavLink>
             );
           })}
@@ -168,7 +161,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* 桌面端三套主题切换 */}
         <div className="nb-box-sm mt-4 p-2">
-          <div className="th-label mb-1.5 px-1 !text-[9px]">THEME</div>
           <div className="grid grid-cols-3 gap-1">
             {SKIN_CYCLE.map(({ id, short, label, Icon }) => {
               const on = resolved === id;

@@ -775,10 +775,7 @@ export const TodayPage: React.FC = () => {
         {/* 重要日倒计时（方案 A 硬边风格，完整保留既有数据） */}
         <section className="nb-stagger nb-stagger-6 nb-box h-fit p-4 sm:p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <div className="th-label">MILESTONES · COUNTDOWN</div>
-              <h2 className="font-display mt-0.5 text-[20px] font-black">重要日倒计时</h2>
-            </div>
+            <h2 className="font-display text-[20px] font-black">重要日倒计时</h2>
             <button
               type="button"
               onClick={() => setShowCdForm((v) => !v)}

@@ -109,9 +109,7 @@ export const StreakFlameCard: React.FC<StreakFlameCardProps> = ({
         <div className="flex items-center gap-3">
           <canvas ref={canvasRef} width={48} height={48} className="h-12 w-12 shrink-0" />
           <div>
-            <div className="font-mono-index text-[10px] font-bold uppercase tracking-widest text-white/60">
-              STREAK · 连续自律连击
-            </div>
+            <div className="text-[11px] font-bold text-white/70">连续自律连击</div>
             <div className="mt-0.5 flex items-baseline gap-1.5">
               <span
                 key={`${streakDays}-${pulseTick}`}
@@ -119,9 +117,7 @@ export const StreakFlameCard: React.FC<StreakFlameCardProps> = ({
               >
                 {String(streakDays).padStart(2, '0')}
               </span>
-              <span className="font-mono-index text-[12px] font-black uppercase text-white">
-                DAY STREAK
-              </span>
+              <span className="text-[12px] font-black text-white">天连击</span>
             </div>
           </div>
         </div>
