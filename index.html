@@ -10,16 +10,17 @@
     />
     <meta name="color-scheme" content="light dark" />
     <meta id="theme-color-meta" name="theme-color" content="#ffffff" />
-    <link rel="manifest" href="./manifest.webmanifest?v=5" />
-    <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png?v=5" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=5" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=5" />
+    <link rel="manifest" href="./manifest.webmanifest?v=6" />
+    <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png?v=6" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=6" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=6" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta id="apple-status-bar-meta" name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="NEXUS" />
     <meta name="format-detection" content="telephone=no" />
-    <!-- 首帧 0ms 同步主题初始化脚本：默认方案 A 包豪斯纯白，切换暗夜零闪屏 -->
+
+    <!-- 首帧 0ms 同步主题初始化脚本：防止白屏/暗夜闪烁 -->
     <script>
       (function () {
         var COLORS = { paper: '#ffffff', matcha: '#f4f3ec', dark: '#0b0b0b' };
@@ -51,8 +52,580 @@
         if (sb) sb.setAttribute('content', isDark ? 'black-translucent' : 'default');
       })();
     </script>
+
+    <!-- 0ms 首帧内联瑞士工业表盘唤醒 × 包豪斯三色幕布揭幕动效 -->
+    <style>
+      #nexus-boot {
+        --boot-bg: #ffffff;
+        --boot-ink: #0a0a0a;
+        --boot-grid: rgba(10, 10, 10, 0.065);
+        --boot-shadow: #0a0a0a;
+        --boot-muted: #555555;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        overflow: hidden;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        pointer-events: auto;
+      }
+      html[data-theme="matcha"] #nexus-boot {
+        --boot-bg: #f4f3ec;
+        --boot-ink: #0f0f0d;
+        --boot-grid: rgba(15, 15, 13, 0.075);
+        --boot-shadow: #0f0f0d;
+      }
+      html[data-theme="dark"] #nexus-boot {
+        --boot-bg: #0b0b0b;
+        --boot-ink: #ffffff;
+        --boot-grid: rgba(255, 255, 255, 0.065);
+        --boot-shadow: #ffe600;
+        --boot-muted: #9e9e9e;
+      }
+      #nexus-boot.is-gone {
+        display: none;
+        pointer-events: none;
+      }
+
+      /* 幕布层：主幕布 + 荧光黄/电光蓝双色包豪斯错峰拖尾 */
+      .nb-curtain-main,
+      .nb-curtain-yellow,
+      .nb-curtain-blue {
+        position: absolute;
+        inset: 0;
+        will-change: transform;
+      }
+      .nb-curtain-blue {
+        background: #1a56ff;
+        z-index: 1;
+        transform: translate3d(0, 0, 0);
+      }
+      .nb-curtain-yellow {
+        background: #ffe600;
+        border-bottom: 4px solid #0a0a0a;
+        z-index: 2;
+        transform: translate3d(0, 0, 0);
+      }
+      .nb-curtain-main {
+        z-index: 3;
+        background-color: var(--boot-bg);
+        background-image:
+          linear-gradient(var(--boot-grid) 1px, transparent 1px),
+          linear-gradient(90deg, var(--boot-grid) 1px, transparent 1px);
+        background-size: 28px 28px;
+        border-bottom: 4px solid transparent;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+        transform: translate3d(0, 0, 0);
+      }
+
+      /* 揭幕阶段：三层硬朗包豪斯幕布向上高速错峰卷起 */
+      #nexus-boot.is-exiting .nb-curtain-main {
+        border-bottom-color: var(--boot-ink);
+        animation: nbShutterUp 0.46s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+      }
+      #nexus-boot.is-exiting .nb-curtain-yellow {
+        animation: nbShutterUp 0.48s cubic-bezier(0.76, 0, 0.24, 1) 0.08s forwards;
+      }
+      #nexus-boot.is-exiting .nb-curtain-blue {
+        animation: nbShutterUp 0.48s cubic-bezier(0.76, 0, 0.24, 1) 0.15s forwards;
+      }
+      @keyframes nbShutterUp {
+        0% {
+          transform: translate3d(0, 0, 0);
+        }
+        100% {
+          transform: translate3d(0, -108%, 0);
+        }
+      }
+
+      /* 十字精密瑞士建筑标尺线 */
+      .nb-axis-h,
+      .nb-axis-v {
+        position: absolute;
+        background: var(--boot-ink);
+        opacity: 0.14;
+        pointer-events: none;
+      }
+      .nb-axis-h {
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 2px;
+        margin-top: -42px;
+        transform-origin: left center;
+        animation: nbAxisX 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .nb-axis-v {
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 2px;
+        transform-origin: top center;
+        animation: nbAxisY 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+      }
+      @keyframes nbAxisX {
+        from { transform: scaleX(0); opacity: 0; }
+        to { transform: scaleX(1); opacity: 0.14; }
+      }
+      @keyframes nbAxisY {
+        from { transform: scaleY(0); opacity: 0; }
+        to { transform: scaleY(1); opacity: 0.14; }
+      }
+
+      /* 四角包豪斯三原色几何游标 */
+      .nb-corner {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        border: 2.5px solid var(--boot-ink);
+        opacity: 0;
+        animation: nbCornerPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+      }
+      .nb-c-tl { top: calc(20px + env(safe-area-inset-top)); left: 20px; background: #ffe600; animation-delay: 0.12s; }
+      .nb-c-tr { top: calc(20px + env(safe-area-inset-top)); right: 20px; background: #ff2e2e; animation-delay: 0.18s; }
+      .nb-c-bl { bottom: calc(20px + env(safe-area-inset-bottom)); left: 20px; background: #1a56ff; animation-delay: 0.24s; }
+      .nb-c-br { bottom: calc(20px + env(safe-area-inset-bottom)); right: 20px; background: var(--boot-ink); animation-delay: 0.30s; }
+      @keyframes nbCornerPop {
+        from { opacity: 0; transform: scale(0.2) rotate(-45deg); }
+        to { opacity: 1; transform: scale(1) rotate(0deg); }
+      }
+
+      /* 中央瑞士机械表盘外壳（无缝衔接系统 PWA 闪屏图标） */
+      .nb-watch-stage {
+        position: relative;
+        width: 152px;
+        height: 152px;
+        margin-bottom: 26px;
+      }
+      .nb-watch-frame {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: #0a0a0a;
+        border: 4px solid var(--boot-ink);
+        box-shadow: 0 0 0 var(--boot-shadow);
+        animation: nbWatchWake 0.56s cubic-bezier(0.34, 1.48, 0.64, 1) 0.04s forwards;
+      }
+      @keyframes nbWatchWake {
+        0% {
+          transform: scale(0.92);
+          box-shadow: 0 0 0 var(--boot-shadow);
+        }
+        65% {
+          transform: scale(1.04) translate(-4px, -4px);
+          box-shadow: 10px 10px 0 var(--boot-shadow);
+        }
+        100% {
+          transform: scale(1) translate(-2px, -2px);
+          box-shadow: 8px 8px 0 var(--boot-shadow);
+        }
+      }
+
+      /* 表盘外围脉冲定位框 */
+      .nb-watch-ring-ping {
+        position: absolute;
+        inset: -12px;
+        border: 2.5px solid #1a56ff;
+        opacity: 0;
+        pointer-events: none;
+        animation: nbPingOut 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.24s forwards;
+      }
+      @keyframes nbPingOut {
+        0% { opacity: 0.9; transform: scale(0.88); }
+        100% { opacity: 0; transform: scale(1.24); }
+      }
+
+      /* SVG 表盘内部动画：电光蓝专注扇区快门展开（r=52, 周长326.7, 四分之一弧=82） */
+      .nb-sector-arc {
+        stroke-dasharray: 82 328;
+        stroke-dashoffset: 82;
+        animation: nbSectorDraw 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.14s forwards;
+      }
+      @keyframes nbSectorDraw {
+        to { stroke-dashoffset: 0; }
+      }
+
+      .nb-hand-hour {
+        transform-origin: 100px 100px;
+        transform: rotate(-180deg);
+        animation: nbHandHour 0.72s cubic-bezier(0.34, 1.4, 0.64, 1) 0.12s forwards;
+      }
+      @keyframes nbHandHour {
+        to { transform: rotate(var(--deg-hour, -60deg)); }
+      }
+
+      .nb-hand-min {
+        transform-origin: 100px 100px;
+        transform: rotate(-270deg);
+        animation: nbHandMin 0.78s cubic-bezier(0.34, 1.45, 0.64, 1) 0.16s forwards;
+      }
+      @keyframes nbHandMin {
+        to { transform: rotate(var(--deg-min, 56deg)); }
+      }
+
+      .nb-hand-sec {
+        transform-origin: 100px 100px;
+        transform: rotate(-180deg);
+        animation: nbHandSec 0.92s cubic-bezier(0.22, 1.18, 0.36, 1) 0.2s forwards;
+      }
+      @keyframes nbHandSec {
+        0% { transform: rotate(-180deg); }
+        76% { transform: rotate(calc(var(--deg-sec, 146deg) + 12deg)); }
+        100% { transform: rotate(var(--deg-sec, 146deg)); }
+      }
+
+      .nb-dial-outer {
+        stroke-dasharray: 472;
+        stroke-dashoffset: 472;
+        animation: nbRingDraw 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.02s forwards;
+      }
+      @keyframes nbRingDraw {
+        to { stroke-dashoffset: 0; }
+      }
+
+      /* 逐字机械翻牌品牌标 NEXUS ■ */
+      .nb-wordmark {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        overflow: hidden;
+        padding: 4px 2px;
+      }
+      .nb-char {
+        display: inline-block;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+        font-size: 34px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        line-height: 1;
+        color: var(--boot-ink);
+        transform: translateY(115%);
+        opacity: 0;
+        animation: nbCharFlip 0.44s cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+      }
+      .nb-char:nth-child(1) { animation-delay: 0.18s; }
+      .nb-char:nth-child(2) { animation-delay: 0.23s; }
+      .nb-char:nth-child(3) { animation-delay: 0.28s; }
+      .nb-char:nth-child(4) { animation-delay: 0.33s; }
+      .nb-char:nth-child(5) { animation-delay: 0.38s; }
+      .nb-dot-sq {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        margin-left: 5px;
+        background: #ff2e2e;
+        border: 3px solid var(--boot-ink);
+        transform: scale(0) rotate(90deg);
+        opacity: 0;
+        animation: nbDotBang 0.42s cubic-bezier(0.34, 1.65, 0.64, 1) 0.46s forwards;
+      }
+      @keyframes nbCharFlip {
+        to { transform: translateY(0); opacity: 1; }
+      }
+      @keyframes nbDotBang {
+        to { transform: scale(1) rotate(0deg); opacity: 1; }
+      }
+
+      /* 实时时间遥测状态行 */
+      .nb-telemetry {
+        margin-top: 8px;
+        font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: var(--boot-muted);
+        text-transform: uppercase;
+        opacity: 0;
+        transform: translateY(6px);
+        animation: nbFadeSlide 0.35s ease 0.42s forwards;
+      }
+      @keyframes nbFadeSlide {
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* 三原色分段极速充能进度条 */
+      .nb-boot-bar {
+        margin-top: 20px;
+        width: 196px;
+        height: 12px;
+        border: 2.5px solid var(--boot-ink);
+        background: transparent;
+        display: flex;
+        overflow: hidden;
+        box-shadow: 3px 3px 0 var(--boot-shadow);
+        opacity: 0;
+        animation: nbFadeSlide 0.25s ease 0.32s forwards;
+      }
+      .nb-bar-seg {
+        height: 100%;
+        transform-origin: left center;
+        transform: scaleX(0);
+      }
+      .nb-seg-1 {
+        flex: 1;
+        background: #1a56ff;
+        border-right: 2px solid var(--boot-ink);
+        animation: nbSegFill 0.24s cubic-bezier(0.22, 1, 0.36, 1) 0.36s forwards;
+      }
+      .nb-seg-2 {
+        flex: 1.25;
+        background: #ffe600;
+        border-right: 2px solid var(--boot-ink);
+        animation: nbSegFill 0.24s cubic-bezier(0.22, 1, 0.36, 1) 0.56s forwards;
+      }
+      .nb-seg-3 {
+        flex: 0.85;
+        background: #ff2e2e;
+        animation: nbSegFill 0.22s cubic-bezier(0.22, 1, 0.36, 1) 0.76s forwards;
+      }
+      @keyframes nbSegFill {
+        to { transform: scaleX(1); }
+      }
+
+      .nb-skip-hint {
+        position: absolute;
+        bottom: calc(24px + env(safe-area-inset-bottom));
+        font-family: ui-monospace, "SF Mono", monospace;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        color: var(--boot-muted);
+        opacity: 0;
+        animation: nbFadeSlide 0.3s ease 0.55s forwards;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #nexus-boot {
+          display: none !important;
+        }
+      }
+    </style>
   </head>
-  <body>
+  <body class="nexus-booting">
+    <!-- 0ms 瑞士机械表盘开机大片（支持轻点任意处秒跳过 + 主界面随时重播） -->
+    <div id="nexus-boot" role="presentation" aria-hidden="true">
+      <div class="nb-curtain-blue"></div>
+      <div class="nb-curtain-yellow"></div>
+      <div class="nb-curtain-main">
+        <div class="nb-axis-h"></div>
+        <div class="nb-axis-v"></div>
+        <span class="nb-corner nb-c-tl"></span>
+        <span class="nb-corner nb-c-tr"></span>
+        <span class="nb-corner nb-c-bl"></span>
+        <span class="nb-corner nb-c-br"></span>
+
+        <div class="nb-watch-stage">
+          <div class="nb-watch-ring-ping"></div>
+          <div class="nb-watch-frame">
+            <svg viewBox="0 0 200 200" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+              <rect width="200" height="200" fill="#0a0a0a" />
+              <!-- 12点-3点电光蓝专注扇区（圆弧快门扫掠） -->
+              <circle
+                class="nb-sector-arc"
+                cx="100"
+                cy="100"
+                r="52"
+                fill="none"
+                stroke="#1a56ff"
+                stroke-width="44"
+                transform="rotate(-90 100 100)"
+              />
+              <!-- 中心黑底盘 -->
+              <circle cx="100" cy="100" r="32" fill="#0a0a0a" />
+              <!-- 粗白精密表圈 -->
+              <circle
+                class="nb-dial-outer"
+                cx="100"
+                cy="100"
+                r="74"
+                fill="none"
+                stroke="#ffffff"
+                stroke-width="7.5"
+                transform="rotate(-90 100 100)"
+              />
+              <!-- 12 个精密刻度（12 点为荧光黄基准） -->
+              <g stroke-linecap="butt">
+                <line x1="100" y1="28" x2="100" y2="43" stroke="#ffe600" stroke-width="5.2" />
+                <line x1="172" y1="100" x2="157" y2="100" stroke="#ffffff" stroke-width="4.6" />
+                <line x1="100" y1="172" x2="100" y2="157" stroke="#ffffff" stroke-width="4.6" />
+                <line x1="28" y1="100" x2="43" y2="100" stroke="#ffffff" stroke-width="4.6" />
+                <line x1="136" y1="37.6" x2="131.5" y2="45.4" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="162.4" y1="64" x2="154.6" y2="68.5" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="162.4" y1="136" x2="154.6" y2="131.5" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="136" y1="162.4" x2="131.5" y2="154.6" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="64" y1="162.4" x2="68.5" y2="154.6" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="37.6" y1="136" x2="45.4" y2="131.5" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="37.6" y1="64" x2="45.4" y2="68.5" stroke="#ffffff" stroke-width="2.4" />
+                <line x1="64" y1="37.6" x2="68.5" y2="45.4" stroke="#ffffff" stroke-width="2.4" />
+              </g>
+              <!-- 纯白短粗时针（自动校对到真实当前小时） -->
+              <g class="nb-hand-hour">
+                <rect x="95" y="56" width="10" height="52" fill="#ffffff" />
+              </g>
+              <!-- 荧光黄分针（带黑护边，自动校对到真实当前分钟） -->
+              <g class="nb-hand-min">
+                <rect x="93" y="40" width="14" height="72" fill="#0a0a0a" />
+                <rect x="95.2" y="42.5" width="9.6" height="67" fill="#ffe600" />
+              </g>
+              <!-- 瑞士铁路经典红圆头秒针（扫掠后锁定当前真实秒数） -->
+              <g class="nb-hand-sec">
+                <rect x="98.3" y="52" width="3.4" height="65" fill="#ff2e2e" />
+                <circle cx="100" cy="54" r="10.2" fill="#ff2e2e" stroke="#0a0a0a" stroke-width="2" />
+              </g>
+              <!-- 机械轴心 -->
+              <circle cx="100" cy="100" r="10.5" fill="#0a0a0a" stroke="#ffffff" stroke-width="3.2" />
+              <circle cx="100" cy="100" r="4.2" fill="#ff2e2e" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="nb-wordmark" aria-label="NEXUS">
+          <span class="nb-char">N</span>
+          <span class="nb-char">E</span>
+          <span class="nb-char">X</span>
+          <span class="nb-char">U</span>
+          <span class="nb-char">S</span>
+          <span class="nb-dot-sq"></span>
+        </div>
+
+        <div id="nb-boot-clock" class="nb-telemetry">SYNCING RHYTHM · LIVE</div>
+
+        <div class="nb-boot-bar">
+          <div class="nb-bar-seg nb-seg-1"></div>
+          <div class="nb-bar-seg nb-seg-2"></div>
+          <div class="nb-bar-seg nb-seg-3"></div>
+        </div>
+
+        <div class="nb-skip-hint">TAP ANYWHERE TO ENTER</div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var boot = document.getElementById('nexus-boot');
+        var clockEl = document.getElementById('nb-boot-clock');
+        var reduced =
+          window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var exitTimer = null;
+        var doneTimer = null;
+        var tickTimer = null;
+
+        function pad(n) {
+          return n < 10 ? '0' + n : '' + n;
+        }
+
+        function syncClockAngles() {
+          var d = new Date();
+          var h = d.getHours() % 12;
+          var m = d.getMinutes();
+          var s = d.getSeconds();
+          // 精准指向当前真实时分秒角度（0deg = 12 点正上方）
+          var hDeg = h * 30 + m * 0.5;
+          var mDeg = m * 6 + s * 0.1;
+          var sDeg = s * 6;
+          if (boot) {
+            boot.style.setProperty('--deg-hour', hDeg.toFixed(1) + 'deg');
+            boot.style.setProperty('--deg-min', mDeg.toFixed(1) + 'deg');
+            boot.style.setProperty('--deg-sec', sDeg.toFixed(1) + 'deg');
+          }
+          if (clockEl) {
+            clockEl.textContent =
+              pad(d.getHours()) +
+              ':' +
+              pad(m) +
+              ':' +
+              pad(s) +
+              '  ·  RHYTHM LOCKED';
+          }
+        }
+
+        function finishBoot(immediate) {
+          if (!boot || boot.classList.contains('is-gone')) return;
+          if (exitTimer) clearTimeout(exitTimer);
+          if (tickTimer) clearInterval(tickTimer);
+          if (immediate) {
+            boot.classList.add('is-gone');
+            boot.classList.remove('is-exiting');
+            document.body.classList.remove('nexus-booting');
+            document.body.classList.add('nexus-ready');
+            return;
+          }
+          if (boot.classList.contains('is-exiting')) return;
+          boot.classList.add('is-exiting');
+          // 幕布开始卷起 140ms 后同步触发主界面交错弹入
+          setTimeout(function () {
+            document.body.classList.remove('nexus-booting');
+            document.body.classList.add('nexus-ready');
+          }, 140);
+          doneTimer = setTimeout(function () {
+            boot.classList.add('is-gone');
+            boot.classList.remove('is-exiting');
+          }, 680);
+        }
+
+        function scheduleExit(durationMs) {
+          var waited = 0;
+          var minWait = durationMs || 1180;
+          exitTimer = setTimeout(function checkReady() {
+            if (window.__nexusMounted || waited >= 1600) {
+              finishBoot(false);
+            } else {
+              waited += 80;
+              exitTimer = setTimeout(checkReady, 80);
+            }
+          }, minWait);
+        }
+
+        function playBoot(durationMs) {
+          if (!boot) return;
+          if (reduced) {
+            finishBoot(true);
+            return;
+          }
+          if (exitTimer) clearTimeout(exitTimer);
+          if (doneTimer) clearTimeout(doneTimer);
+          if (tickTimer) clearInterval(tickTimer);
+
+          document.body.classList.remove('nexus-ready');
+          document.body.classList.add('nexus-booting');
+          boot.classList.remove('is-exiting', 'is-gone');
+
+          // 强制重排使 CSS 动画可任意次数完整重播
+          var clone = boot.cloneNode(true);
+          boot.parentNode.replaceChild(clone, boot);
+          boot = clone;
+          clockEl = document.getElementById('nb-boot-clock');
+          boot.addEventListener('click', function () {
+            finishBoot(false);
+          });
+
+          syncClockAngles();
+          tickTimer = setInterval(syncClockAngles, 250);
+          scheduleExit(durationMs || 1180);
+        }
+
+        window.__playNexusBoot = function () {
+          playBoot(1220);
+        };
+
+        if (reduced) {
+          finishBoot(true);
+        } else {
+          syncClockAngles();
+          tickTimer = setInterval(syncClockAngles, 250);
+          boot.addEventListener('click', function () {
+            finishBoot(false);
+          });
+          // 总停留 1.18s 且等待首屏 React 挂载完毕后再揭幕，杜绝揭幕露白板
+          scheduleExit(1180);
+        }
+      })();
+    </script>
+
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

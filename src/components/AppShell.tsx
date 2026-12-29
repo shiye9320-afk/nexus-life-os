@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Sun,
   CalendarDays,
@@ -41,10 +41,25 @@ interface AppShellProps {
  */
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const location = useLocation();
+  const navigate = useNavigate();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [dialSpinTick, setDialSpinTick] = useState(0);
   const [resolved, setResolved] = useState<ResolvedTheme>(() =>
     resolveTheme(getSavedThemePreference()),
   );
+
+  /** 点击左上角瑞士表盘品牌标：在子页返回首页，在首页则重播开机机械表盘动效 */
+  const handleBrandClick = () => {
+    setDialSpinTick((v) => v + 1);
+    if (location.pathname !== '/') {
+      navigate('/');
+      return;
+    }
+    const replay = (window as unknown as { __playNexusBoot?: () => void }).__playNexusBoot;
+    if (typeof replay === 'function') {
+      replay();
+    }
+  };
 
   useEffect(() => subscribeTheme((next) => setResolved(next)), []);
 
@@ -85,22 +100,28 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[232px] lg:flex-col lg:border-r-[3px] lg:px-4 lg:py-6"
         style={{ background: 'var(--sidebar-bg)', borderColor: 'var(--border-ink)' }}
       >
-        <div className="mb-6 flex items-center gap-2.5 px-1">
+        <button
+          type="button"
+          onClick={handleBrandClick}
+          title={location.pathname === '/' ? '点我重播瑞士表盘开机秀' : '返回今日首页'}
+          className="group mb-6 flex cursor-pointer items-center gap-2.5 px-1 text-left transition-transform active:scale-95"
+        >
           <img
-            src="./icons/icon-192.png?v=5"
+            key={dialSpinTick}
+            src="./icons/icon-192.png?v=6"
             alt="NEXUS"
-            className="block h-9 w-9 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover"
+            className={`block h-9 w-9 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover transition-transform duration-300 group-hover:rotate-12 ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
           />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="font-display text-[21px] font-black leading-none tracking-tight">
                 NEXUS
               </span>
-              <span className="inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e]" />
+              <span className="inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e] transition-transform duration-200 group-hover:scale-125" />
             </div>
             <div className="th-label mt-1 !text-[9px]">LIFE OS · BRUTAL</div>
           </div>
-        </div>
+        </button>
 
         {/* 桌面端快捷指令入口 */}
         <button
@@ -135,7 +156,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 }}
               >
                 <span className="flex items-center gap-2.5">
-                  <Icon size={17} strokeWidth={isActive ? 2.6 : 2} />
+                  <Icon
+                  size={17}
+                  strokeWidth={isActive ? 2.6 : 2}
+                  className={`transition-transform duration-200 ${isActive ? '-translate-y-0.5 scale-110' : ''}`}
+                />
                   <span className="text-[14px] font-black">{label}</span>
                 </span>
                 <span
@@ -185,11 +210,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           borderColor: 'var(--border-ink)',
         }}
       >
-        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleBrandClick}
+          aria-label={location.pathname === '/' ? '重播瑞士表盘开机动画' : '返回今日首页'}
+          title={location.pathname === '/' ? '点我重播开机秀' : '返回今日'}
+          className="group flex cursor-pointer items-center gap-2 transition-transform active:scale-95"
+        >
           <img
-            src="./icons/icon-192.png?v=5"
+            key={dialSpinTick}
+            src="./icons/icon-192.png?v=6"
             alt="NEXUS"
-            className="block h-8 w-8 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover"
+            className={`block h-8 w-8 shrink-0 border-2 border-[var(--border-ink)] bg-[#0a0a0a] object-cover ${dialSpinTick > 0 ? 'nb-dial-spin' : ''}`}
           />
           <div className="flex items-center gap-1.5">
             <span className="font-display text-[20px] font-black leading-none tracking-tight">
@@ -197,7 +229,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </span>
             <span className="inline-block h-3 w-3 border-2 border-[var(--border-ink)] bg-[#ff2e2e]" />
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-2">
           <button
@@ -254,7 +286,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   borderRight: idx < 4 ? '2px solid var(--border-ink)' : 'none',
                 }}
               >
-                <Icon size={17} strokeWidth={isActive ? 2.6 : 2} />
+                <Icon
+                  size={17}
+                  strokeWidth={isActive ? 2.6 : 2}
+                  className={`transition-transform duration-200 ${isActive ? '-translate-y-0.5 scale-110' : ''}`}
+                />
                 <span className="leading-none">{label}</span>
               </NavLink>
             );

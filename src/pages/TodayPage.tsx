@@ -328,9 +328,9 @@ export const TodayPage: React.FC = () => {
   const dayShortLabel = isTodaySelected ? '今日' : formatShortDay(selectedDate).md;
 
   return (
-    <div className="fade-up space-y-5">
+    <div className="space-y-5">
       {/* 1. 顶部 Hero：每秒真实走字时钟 + 此刻对应任务焦点条 */}
-      <section className="space-y-2.5">
+      <section className="nb-stagger nb-stagger-1 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="th-label flex flex-wrap items-center gap-1.5">
             <span>{formatZhDate(selectedDate)}</span>
@@ -348,7 +348,7 @@ export const TodayPage: React.FC = () => {
               color: activeTask ? '#ffffff' : totalCount > 0 ? '#0a0a0a' : '#ffe600',
             }}
           >
-            {activeTask && <span className="inline-block h-1.5 w-1.5 bg-[#ffe600]" />}
+            {activeTask && <span className="nb-live-dot text-[#ffe600]" />}
             {activeTask ? 'LIVE NOW' : totalCount > 0 ? 'ALL CLEAR' : 'STANDBY'}
           </span>
         </div>
@@ -365,8 +365,10 @@ export const TodayPage: React.FC = () => {
               <span className="clock-colon">:</span>
               {clockMM}
             </div>
-            <span className="font-mono-index mt-1.5 border border-black bg-[#0a0a0a] px-2 py-[2px] text-[10.5px] font-black leading-none text-[#ffe600]">
-              :{clockSS}
+            <span className="font-mono-index mt-1.5 overflow-hidden border border-black bg-[#0a0a0a] px-2 py-[2px] text-[10.5px] font-black leading-none text-[#ffe600]">
+              <span key={clockSS} className="nb-sec-tick">
+                :{clockSS}
+              </span>
             </span>
           </div>
 
@@ -439,7 +441,7 @@ export const TodayPage: React.FC = () => {
 
       {/* 2. 方案 A 标志性全幅纯黑跑马灯 */}
       <div
-        className="-mx-4 overflow-hidden border-y-[3px] bg-[#0a0a0a] py-2 text-white sm:mx-0 sm:border-x-[3px]"
+        className="nb-stagger nb-stagger-2 -mx-4 overflow-hidden border-y-[3px] bg-[#0a0a0a] py-2 text-white sm:mx-0 sm:border-x-[3px]"
         style={{ borderColor: 'var(--border-ink)' }}
       >
         <div className="nb-marquee-track font-mono-index text-[11.5px] font-black tracking-wider uppercase">
@@ -463,15 +465,20 @@ export const TodayPage: React.FC = () => {
       </div>
 
       {/* 3. Mose Week Planner 周历 */}
-      <WeekPlanner
-        selectedDate={selectedDate}
-        today={today}
-        onSelectDate={setSelectedDate}
-        getDayStatus={getDayStatus}
-      />
+      <div className="nb-stagger nb-stagger-3">
+        <WeekPlanner
+          selectedDate={selectedDate}
+          today={today}
+          onSelectDate={setSelectedDate}
+          getDayStatus={getDayStatus}
+        />
+      </div>
 
       {/* 4. 2×2 包豪斯四原色纯粹自律块（彻底无预算） */}
-      <section className="grid grid-cols-2 gap-3.5 sm:grid-cols-4" aria-label="今日自律仪表">
+      <section
+        className="nb-stagger nb-stagger-4 grid grid-cols-2 gap-3.5 sm:grid-cols-4"
+        aria-label="今日自律仪表"
+      >
         {/* 01 任务 */}
         <button
           type="button"
@@ -508,7 +515,9 @@ export const TodayPage: React.FC = () => {
               background: 'rgba(26, 86, 255, 0.16)',
               borderTop: waterTotal > 0 ? '2.5px solid #1a56ff' : 'none',
             }}
-          />
+          >
+            {waterTotal > 0 && <div className="nb-water-crest" />}
+          </div>
           <div className="relative z-10 flex items-center justify-between gap-1">
             <span className="nb-tag bg-[#1a56ff] text-white">02 饮水</span>
             <span className="font-mono-index text-[10.5px] font-black" style={{ color: 'var(--secondary)' }}>
@@ -581,7 +590,7 @@ export const TodayPage: React.FC = () => {
       {/* 5. 下半区：全天时间轴（3D 聚焦） + 重要日倒计时 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* 全天时间轴 */}
-        <section className="nb-box overflow-hidden lg:col-span-7">
+        <section className="nb-stagger nb-stagger-5 nb-box overflow-hidden lg:col-span-7">
           <div
             className="flex items-center justify-between gap-2 border-b-[3px] px-3.5 py-2.5 sm:px-4"
             style={{ background: 'var(--surface)', borderColor: 'var(--border-ink)' }}
@@ -769,7 +778,7 @@ export const TodayPage: React.FC = () => {
         </section>
 
         {/* 重要日倒计时（方案 A 硬边风格，完整保留既有数据） */}
-        <section className="nb-box h-fit p-4 sm:p-5 lg:col-span-5">
+        <section className="nb-stagger nb-stagger-6 nb-box h-fit p-4 sm:p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
               <div className="th-label">MILESTONES · COUNTDOWN</div>
