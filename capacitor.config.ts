@@ -11,6 +11,12 @@ const config: CapacitorConfig = {
     backgroundColor: '#ffffff',
     allowMixedContent: true,
   },
+  plugins: {
+    LocalNotifications: {
+      smallIcon: 'ic_stat_roseonly',
+      iconColor: '#1A56FF',
+    },
+  },
 };
 
 export default config;

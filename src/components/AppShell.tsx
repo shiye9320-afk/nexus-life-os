@@ -5,12 +5,25 @@ import {
   Moon,
   Grid3X3,
   Command,
+  Timer,
+  Pause,
+  Play,
+  X,
 } from 'lucide-react';
 import { applyTheme, getSavedThemePreference, resolveTheme, subscribeTheme } from '../lib/theme';
 import type { ResolvedTheme, ThemePreference } from '../types/models';
 import { showToast } from '../lib/toast';
 import { CommandSheet } from './CommandSheet';
 import { NavColorIcon, type NavIconId } from './NavColorIcon';
+import {
+  formatRestClock,
+  getRestTimerSnapshot,
+  pauseRestTimer,
+  resetRestTimer,
+  resumeRestTimer,
+  subscribeRestTimer,
+  type RestTimerSnapshot,
+} from '../lib/restTimer';
 
 const NAV_ITEMS: Array<{ to: string; id: NavIconId; label: string; en: string }> = [
   { to: '/', id: 'today', label: '今日', en: 'TODAY' },
@@ -44,6 +57,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [resolved, setResolved] = useState<ResolvedTheme>(() =>
     resolveTheme(getSavedThemePreference()),
   );
+  const [restSnap, setRestSnap] = useState<RestTimerSnapshot>(() => getRestTimerSnapshot());
+
+  useEffect(() => subscribeRestTimer((snap) => setRestSnap(snap)), []);
+
+  const isOnWorkoutView =
+    location.pathname === '/discipline' &&
+    new URLSearchParams(location.search).get('tab') === 'workout';
+  const showFloatingRestBar = restSnap.leftSec > 0 && !isOnWorkoutView;
 
   /** 点击左上角瑞士表盘品牌标：在子页返回首页，在首页则重播开机机械表盘动效 */
   const handleBrandClick = () => {
@@ -239,6 +260,55 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* 主画布（手机端舒适底距留给 5 格固定底栏） */}
       <main className="mx-auto w-full max-w-[1100px] flex-1 px-4 pb-[calc(86px+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:ml-[232px] lg:px-10 lg:pb-12 lg:pt-8">
+        {/* 跨页悬浮组间休息倒计时条：切换去任何页面都不中断，点我直回训练页 */}
+        {showFloatingRestBar && (
+          <div
+            className="mb-4 overflow-hidden border-[3px] bg-[#0a0a0a] text-white"
+            style={{ borderColor: 'var(--border-ink)', boxShadow: '4px 4px 0 #1a56ff' }}
+          >
+            <div className="flex items-center justify-between gap-2 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => navigate('/discipline?tab=workout')}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+              >
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center border-2 border-black bg-[#ffe600] text-black">
+                  <Timer size={14} strokeWidth={2.8} />
+                </span>
+                <span className="font-mono-index shrink-0 text-[20px] font-black leading-none text-[#ffe600]">
+                  {formatRestClock(restSnap.leftSec)}
+                </span>
+                <span className="truncate text-[12px] font-bold text-white/85">
+                  {restSnap.label} · {restSnap.running ? '计时中' : '已暂停'}
+                </span>
+              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => (restSnap.running ? pauseRestTimer() : resumeRestTimer())}
+                  aria-label={restSnap.running ? '暂停倒计时' : '继续倒计时'}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center border-2 border-white bg-[#ffe600] text-black"
+                >
+                  {restSnap.running ? <Pause size={13} strokeWidth={2.8} /> : <Play size={13} strokeWidth={2.8} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetRestTimer()}
+                  aria-label="取消倒计时"
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center border-2 border-white/60 bg-[#1c1c1c] text-white"
+                >
+                  <X size={13} strokeWidth={2.6} />
+                </button>
+              </div>
+            </div>
+            <div className="h-1.5 w-full bg-white/15">
+              <div
+                className="h-full bg-[#1a56ff] transition-all duration-300"
+                style={{ width: `${restSnap.percent}%` }}
+              />
+            </div>
+          </div>
+        )}
         {children}
       </main>
 

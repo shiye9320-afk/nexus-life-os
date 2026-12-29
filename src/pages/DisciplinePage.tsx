@@ -20,7 +20,19 @@ import {
   ArrowUp,
   ArrowDown,
   X,
+  Bell,
 } from 'lucide-react';
+import {
+  ensureRestNotificationPermission,
+  formatRestClock,
+  getRestTimerSnapshot,
+  pauseRestTimer,
+  resetRestTimer,
+  resumeRestTimer,
+  startRestTimer,
+  subscribeRestTimer,
+  type RestTimerSnapshot,
+} from '../lib/restTimer';
 import {
   db,
   DEFAULT_TARGETS,
@@ -69,13 +81,6 @@ const DAY_TINY_TAG: Record<number, string> = {
 function getTodayWeekdayIndex(): number {
   const jsDay = new Date().getDay(); // 0=周日, 1=周一...
   return jsDay === 0 ? 7 : jsDay;
-}
-
-/** 格式化倒计时秒数为 MM:SS */
-function formatRestClock(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 interface ExerciseDraft {
@@ -146,36 +151,20 @@ export const DisciplinePage: React.FC = () => {
   const [customWorkTitle, setCustomWorkTitle] = useState('');
   const [customWorkMin, setCustomWorkMin] = useState('20');
 
-  // 组间休息倒计时器（支持 60s / 90s / 120s 一键开启）
-  const [restTotal, setRestTotal] = useState(90);
-  const [restLeft, setRestLeft] = useState(0);
-  const [restRunning, setRestRunning] = useState(false);
+  // 全局持久化组间倒计时（基于绝对时间戳，切页/锁屏/切后台不中断并由系统原生提醒）
+  const [restSnap, setRestSnap] = useState<RestTimerSnapshot>(() => getRestTimerSnapshot());
 
-  useEffect(() => {
-    if (!restRunning || restLeft <= 0) return;
-    const id = window.setInterval(() => {
-      setRestLeft((prev) => {
-        if (prev <= 1) {
-          setRestRunning(false);
-          try {
-            navigator.vibrate?.([140, 70, 140]);
-          } catch {
-            // 部分浏览器不支持震动 API
-          }
-          showToast('组间休息结束，准备开始下一组！');
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [restRunning, restLeft]);
+  useEffect(() => subscribeRestTimer((snap) => setRestSnap(snap)), []);
 
-  const startRestTimer = (sec: number) => {
-    setRestTotal(sec);
-    setRestLeft(sec);
-    setRestRunning(true);
-    showToast(`已开启组间休息 ${sec} 秒`, 'info');
+  const handleEnableBgAlert = async () => {
+    const status = await ensureRestNotificationPermission();
+    if (status === 'granted') {
+      showToast('后台与锁屏通知提醒已开启 ✓');
+    } else if (status === 'denied') {
+      showToast('请在手机系统设置中允许 Roseonly💐 发送通知', 'err');
+    } else {
+      showToast('当前浏览器不支持系统通知，请使用安卓 APK 体验后台提醒', 'info');
+    }
   };
 
   // 拉取全部历史运动记录（用于今日打卡状态 + 自动显示各动作上次重量/次数/RIR 助力渐进超负荷）
@@ -543,8 +532,6 @@ export const DisciplinePage: React.FC = () => {
   const activePlanDoneCount = activePlan.exercises.filter((ex) =>
     todayWorkouts.some((w) => w.title === ex.title && w.done),
   ).length;
-
-  const restPct = restTotal > 0 ? Math.round((restLeft / restTotal) * 100) : 0;
 
   return (
     <div className="fade-up space-y-5">
@@ -973,42 +960,52 @@ export const DisciplinePage: React.FC = () => {
               </div>
             </section>
 
-            {/* 内置专业组间休息倒计时（复合 90-120s / 孤立 60-90s） */}
+            {/* 内置专业组间休息倒计时（跨页持续计时 + 安卓后台/锁屏原生通知提醒） */}
             <section className="nb-box flex flex-col justify-between p-4 sm:p-5 lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[13px] font-black">
                   <Timer size={15} strokeWidth={2.6} />
                   组间休息倒计时
                 </span>
-                <span className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
-                  复合 90–120s · 孤立 60–90s
-                </span>
+                <button
+                  type="button"
+                  onClick={handleEnableBgAlert}
+                  className="inline-flex cursor-pointer items-center gap-1 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] px-2 py-0.5 text-[10.5px] font-black transition-colors hover:bg-[#ffe600] hover:text-black"
+                  title="点击检查或开启后台与锁屏提醒权限"
+                >
+                  <Bell size={11} strokeWidth={2.6} />
+                  后台提醒
+                </button>
               </div>
 
               <div className="my-3 flex items-center justify-between gap-3 border-2 border-[var(--border-ink)] bg-[#0a0a0a] px-3.5 py-2.5 text-white">
-                <span
-                  className="font-mono-index text-[28px] font-black leading-none"
-                  style={{ color: restLeft > 0 ? '#ffe600' : '#ffffff' }}
-                >
-                  {formatRestClock(restLeft)}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {restLeft > 0 && (
+                <div className="min-w-0">
+                  <span
+                    className="font-mono-index block text-[28px] font-black leading-none"
+                    style={{ color: restSnap.leftSec > 0 ? '#ffe600' : '#ffffff' }}
+                  >
+                    {formatRestClock(restSnap.leftSec)}
+                  </span>
+                  {restSnap.leftSec > 0 && (
+                    <span className="mt-1 block truncate text-[10.5px] font-bold text-white/70">
+                      {restSnap.label} · 切页或锁屏不中断
+                    </span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {restSnap.leftSec > 0 && (
                     <>
                       <button
                         type="button"
-                        onClick={() => setRestRunning((v) => !v)}
-                        aria-label={restRunning ? '暂停倒计时' : '继续倒计时'}
+                        onClick={() => (restSnap.running ? pauseRestTimer() : resumeRestTimer())}
+                        aria-label={restSnap.running ? '暂停倒计时' : '继续倒计时'}
                         className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border-2 border-white bg-[#ffe600] text-black"
                       >
-                        {restRunning ? <Pause size={14} strokeWidth={2.8} /> : <Play size={14} strokeWidth={2.8} />}
+                        {restSnap.running ? <Pause size={14} strokeWidth={2.8} /> : <Play size={14} strokeWidth={2.8} />}
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setRestRunning(false);
-                          setRestLeft(0);
-                        }}
+                        onClick={() => resetRestTimer()}
                         aria-label="重置倒计时"
                         className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border-2 border-white/60 bg-[#1a1a1a] text-white"
                       >
@@ -1019,11 +1016,11 @@ export const DisciplinePage: React.FC = () => {
                 </div>
               </div>
 
-              {restLeft > 0 && (
+              {restSnap.leftSec > 0 && (
                 <div className="mb-3 h-2 w-full border border-[var(--border-ink)] bg-[var(--surface-2)]">
                   <div
-                    className="h-full bg-[#1a56ff] transition-all duration-700"
-                    style={{ width: `${restPct}%` }}
+                    className="h-full bg-[#1a56ff] transition-all duration-300"
+                    style={{ width: `${restSnap.percent}%` }}
                   />
                 </div>
               )}
@@ -1035,12 +1032,12 @@ export const DisciplinePage: React.FC = () => {
                   { sec: 90, tag: '标准' },
                   { sec: 120, tag: '复合' },
                 ].map(({ sec, tag }) => {
-                  const active = restRunning && restTotal === sec;
+                  const active = restSnap.running && restSnap.totalSec === sec;
                   return (
                     <button
                       key={sec}
                       type="button"
-                      onClick={() => startRestTimer(sec)}
+                      onClick={() => startRestTimer(sec, `${tag}休息`)}
                       className="nb-btn !flex-col !gap-0.5 px-1 py-2"
                       style={{
                         background: active ? '#1a56ff' : 'var(--surface-2)',
@@ -1649,7 +1646,7 @@ export const DisciplinePage: React.FC = () => {
                             {ex.kind !== 'recovery' && (
                               <button
                                 type="button"
-                                onClick={() => startRestTimer(ex.restSec)}
+                                onClick={() => startRestTimer(ex.restSec, ex.title)}
                                 className="nb-btn shrink-0 px-3 py-2 font-mono-index text-[11.5px]"
                                 style={{ background: 'var(--surface)', color: 'var(--text)' }}
                                 title={`开始 ${ex.restSec} 秒组间休息倒计时`}
