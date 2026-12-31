@@ -17,6 +17,7 @@ import { db } from '../lib/db';
 import { generatePlanDraft, type PlannedTaskDraft } from '../lib/ai';
 import { formatZhDate, shiftDateKey, toDateKey, uid } from '../lib/date';
 import type { GoalItem, TaskPriority } from '../types/models';
+import { triggerHaptic } from '../lib/haptics';
 import { showToast } from '../lib/toast';
 
 const PRIORITY_META: Record<TaskPriority, { label: string; bg: string; ink: string }> = {
@@ -135,6 +136,7 @@ export const PlanPage: React.FC = () => {
     });
     setTitle('');
     setTimeSlot('');
+    triggerHaptic('check');
     showToast('任务已添加');
   };
 
@@ -152,6 +154,7 @@ export const PlanPage: React.FC = () => {
         createdAt: new Date().toISOString(),
       })),
     );
+    triggerHaptic('check');
     showToast(`已将 ${undone.length} 项未完成任务顺延至 ${nextDay}`);
   };
 
@@ -222,12 +225,20 @@ export const PlanPage: React.FC = () => {
   };
 
   const handleToggleMilestone = async (goal: GoalItem, msId: string) => {
+    const target = goal.milestones.find((m) => m.id === msId);
     const nextMs = goal.milestones.map((m) => (m.id === msId ? { ...m, done: !m.done } : m));
     const allDone = nextMs.length > 0 && nextMs.every((m) => m.done);
     await db.goals.update(goal.id, {
       milestones: nextMs,
       status: allDone ? 'done' : 'active',
     });
+    if (allDone) {
+      triggerHaptic('celebrate');
+    } else if (target && !target.done) {
+      triggerHaptic('check');
+    } else {
+      triggerHaptic('tap');
+    }
   };
 
   const handlePushMilestoneToDay = async (goal: GoalItem, msTitle: string) => {

@@ -28,9 +28,17 @@ import {
   Settings,
   ArrowUpCircle,
   Camera,
+  Vibrate,
 } from 'lucide-react';
 import { AccountAvatar } from '../components/AccountAvatar';
 import { processAvatarFile } from '../lib/avatar';
+import {
+  isHapticsEnabled,
+  setHapticsEnabled,
+  subscribeHaptics,
+  triggerHaptic,
+  type HapticStyle,
+} from '../lib/haptics';
 import {
   APP_WEB_VERSION,
   checkAppUpdate,
@@ -128,6 +136,9 @@ export const MePage: React.FC = () => {
     resolveTheme(getSavedThemePreference()),
   );
   const [lightSkin, setLightSkin] = useState<LightSkin>(() => getSavedLightSkin());
+  const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
+
+  useEffect(() => subscribeHaptics((on) => setHapticsOn(on)), []);
 
   useEffect(
     () =>
@@ -1091,7 +1102,7 @@ export const MePage: React.FC = () => {
           )}
         </div>
 
-        {/* 4.2 外观与主题 */}
+        {/* 4.2 外观与触感 */}
         <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
           <button
             type="button"
@@ -1105,10 +1116,10 @@ export const MePage: React.FC = () => {
           >
             <span className="flex items-center gap-2.5 text-[14px] font-black">
               <Palette size={16} strokeWidth={2.5} />
-              外观与主题
+              外观与触感
             </span>
             <span className="flex items-center gap-1.5 font-mono-index text-[11.5px] font-bold opacity-75">
-              <span>{themeSummary}</span>
+              <span>{themeSummary} · {hapticsOn ? '触感开' : '触感关'}</span>
               {openDrawer === 'theme' ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             </span>
           </button>
@@ -1197,6 +1208,68 @@ export const MePage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* 全站差异化包豪斯分级触感开关 + 四级实时试震体验 */}
+              <div
+                className="space-y-2.5 border-2 p-3"
+                style={{ borderColor: 'var(--border-ink)', background: 'var(--surface)' }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[12.5px] font-black">
+                      <Vibrate size={14} strokeWidth={2.5} />
+                      分级机械触感反馈
+                    </div>
+                    <div className="text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
+                      切页轻震 · 勾选干脆 · 喝水双击 · 达成三连庆祝
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={hapticsOn}
+                    onClick={() => {
+                      const next = !hapticsOn;
+                      setHapticsEnabled(next);
+                      if (next) triggerHaptic('check', true);
+                      showToast(next ? '已开启全站差异化触感反馈 ✓' : '已关闭触感震动', 'info');
+                    }}
+                    className="relative h-7 w-12 shrink-0 cursor-pointer border-2 border-[var(--border-ink)] transition-colors"
+                    style={{ background: hapticsOn ? '#1a56ff' : 'var(--surface-2)' }}
+                  >
+                    <span
+                      className="absolute top-0.5 block h-5 w-5 border border-black bg-[#ffe600] transition-transform duration-200"
+                      style={{
+                        transform: hapticsOn ? 'translateX(22px)' : 'translateX(2px)',
+                      }}
+                    />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { style: 'tap', label: '轻点', bg: 'var(--surface-2)', ink: 'var(--text)' },
+                      { style: 'check', label: '勾选', bg: '#ffe600', ink: '#0a0a0a' },
+                      { style: 'water', label: '水滴', bg: '#1a56ff', ink: '#ffffff' },
+                      { style: 'celebrate', label: '庆祝', bg: '#00b35c', ink: '#ffffff' },
+                    ] as Array<{ style: HapticStyle; label: string; bg: string; ink: string }>
+                  ).map((item) => (
+                    <button
+                      key={item.style}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(item.style, true);
+                        showToast(`试震：${item.label}手感`, 'info');
+                      }}
+                      className="cursor-pointer border-2 border-[var(--border-ink)] py-1.5 text-[11px] font-black transition-transform active:scale-95"
+                      style={{ background: item.bg, color: item.ink }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>

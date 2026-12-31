@@ -10,10 +10,13 @@ import {
   ArrowRightCircle,
   ChevronLeft,
   ChevronRight,
+  Zap,
+  Check,
 } from 'lucide-react';
 import { db, DEFAULT_TARGETS } from '../lib/db';
 import { generateReviewInsight } from '../lib/ai';
 import { formatZhDate, shiftDateKey, toDateKey, uid } from '../lib/date';
+import { triggerHaptic } from '../lib/haptics';
 import type { NoteType, UserTargets } from '../types/models';
 import { showToast } from '../lib/toast';
 
@@ -32,6 +35,29 @@ const MOODS = [
   { v: 3, emoji: '😐', label: '平稳 😐' },
   { v: 4, emoji: '🙂', label: '不错 🙂' },
   { v: 5, emoji: '😄', label: '高能 😄' },
+];
+
+interface QuickReviewTagMeta {
+  id: string;
+  label: string;
+  tone: 'positive' | 'caution';
+  bg: string;
+  ink: string;
+}
+
+const QUICK_REVIEW_TAGS: QuickReviewTagMeta[] = [
+  { id: '🏋️ 泵感拉满', label: '🏋️ 泵感拉满', tone: 'positive', bg: '#ffe600', ink: '#0a0a0a' },
+  { id: '💧 饮水达标', label: '💧 饮水达标', tone: 'positive', bg: '#1a56ff', ink: '#ffffff' },
+  { id: '🔥 效率极高', label: '🔥 效率极高', tone: 'positive', bg: '#ffe600', ink: '#0a0a0a' },
+  { id: '⚡ 状态拉满', label: '⚡ 状态拉满', tone: 'positive', bg: '#ffe600', ink: '#0a0a0a' },
+  { id: '📚 专注学习', label: '📚 专注学习', tone: 'positive', bg: '#1a56ff', ink: '#ffffff' },
+  { id: '🥗 饮食干净', label: '🥗 饮食干净', tone: 'positive', bg: '#00b35c', ink: '#ffffff' },
+  { id: '🧘 心态稳住', label: '🧘 心态稳住', tone: 'positive', bg: '#00b35c', ink: '#ffffff' },
+  { id: '🌅 早起成功', label: '🌅 早起成功', tone: 'positive', bg: '#ffe600', ink: '#0a0a0a' },
+  { id: '😴 睡眠偏少', label: '😴 睡眠偏少', tone: 'caution', bg: '#ff2e2e', ink: '#ffffff' },
+  { id: '📱 刷手机久了', label: '📱 刷手机久了', tone: 'caution', bg: '#ff2e2e', ink: '#ffffff' },
+  { id: '🍗 吃超标了', label: '🍗 吃超标了', tone: 'caution', bg: '#ff2e2e', ink: '#ffffff' },
+  { id: '😮‍💨 精力偏累', label: '😮‍💨 精力偏累', tone: 'caution', bg: '#0a0a0a', ink: '#ffe600' },
 ];
 
 /**
@@ -81,6 +107,8 @@ export const GrowthPage: React.FC = () => {
   const [mood, setMood] = useState(4);
   const [energy, setEnergy] = useState(4);
   const [sleepHours, setSleepHours] = useState(7.5);
+  const [quickTags, setQuickTags] = useState<string[]>([]);
+  const [quickLine, setQuickLine] = useState('');
   const [wins, setWins] = useState('');
   const [blockers, setBlockers] = useState('');
   const [improvement, setImprovement] = useState('');
@@ -115,6 +143,8 @@ export const GrowthPage: React.FC = () => {
         setMood(row.mood);
         setEnergy(row.energy);
         setSleepHours(row.sleepHours);
+        setQuickTags(Array.isArray(row.quickTags) ? row.quickTags : []);
+        setQuickLine('');
         setWins(row.wins);
         setBlockers(row.blockers);
         setImprovement(row.improvement);
@@ -125,6 +155,8 @@ export const GrowthPage: React.FC = () => {
         setMood(4);
         setEnergy(4);
         setSleepHours(7.5);
+        setQuickTags([]);
+        setQuickLine('');
         setWins('');
         setBlockers('');
         setImprovement('');
@@ -156,30 +188,112 @@ export const GrowthPage: React.FC = () => {
     });
     setNoteContent('');
     setNoteTag('');
+    triggerHaptic('check');
     showToast('灵光笔记已保存到本机');
   };
 
-  const handleSaveReview = async (extraInsight?: string) => {
+  /** 切换 15 秒高频状态标签 */
+  const handleToggleQuickTag = (tagId: string) => {
+    triggerHaptic('tap');
+    setQuickTags((prev) =>
+      prev.includes(tagId) ? prev.filter((x) => x !== tagId) : [...prev, tagId],
+    );
+  };
+
+  /** 根据当日客观快照（饮水/运动/任务达成）自动点亮匹配的高光标签 */
+  const suggestedAutoTags = useMemo(() => {
+    const out: string[] = [];
+    if (workoutCount > 0) out.push('🏋️ 泵感拉满');
+    if (waterMl >= targets.waterGoalMl) out.push('💧 饮水达标');
+    if (totalTasks > 0 && doneTasks >= totalTasks) out.push('🔥 效率极高');
+    return out;
+  }, [workoutCount, waterMl, targets.waterGoalMl, totalTasks, doneTasks]);
+
+  const handleApplyAutoTags = () => {
+    if (suggestedAutoTags.length === 0) return;
+    triggerHaptic('check');
+    setQuickTags((prev) => Array.from(new Set([...prev, ...suggestedAutoTags])));
+    showToast(`已按今日数据自动点亮 ${suggestedAutoTags.length} 项达标标签 ✓`);
+  };
+
+  const handleSaveReview = async (extraInsight?: string, overrideWins?: string) => {
+    const finalWins = (overrideWins !== undefined ? overrideWins : wins).trim();
     await db.reviews.put({
       id: reviewDate,
       date: reviewDate,
       mood,
       energy,
       sleepHours,
-      wins: wins.trim(),
+      quickTags,
+      wins: finalWins,
       blockers: blockers.trim(),
       improvement: improvement.trim(),
       tomorrowFocus: tomorrowFocus.trim(),
       aiInsight: extraInsight ?? aiInsight,
       updatedAt: new Date().toISOString(),
     });
+    if (overrideWins !== undefined) {
+      setWins(finalWins);
+    }
     setIsSavedRecord(true);
-    showToast(`${reviewDate === today ? '今日' : reviewDate}复盘已保存归档`);
+    triggerHaptic('celebrate');
+    showToast(
+      reviewDate === today
+        ? '🎉 今日复盘已归档！（今晚不再重复催促）'
+        : `${reviewDate} 复盘已保存归档`,
+    );
+  };
+
+  /** 15 秒极速完成复盘：选几个状态标签 + 可选一句话，困了也能秒打卡保连击 */
+  const handleQuickCheckIn = async () => {
+    const line = quickLine.trim();
+    const mergedWins = line
+      ? wins.trim()
+        ? wins.trim().includes(line)
+          ? wins.trim()
+          : `${line}\n${wins.trim()}`
+        : line
+      : wins.trim();
+
+    // 若用户连标签和文字都还没填，贴心自动带上今日客观达标标签或默认状态，绝不卡壳
+    let nextTags = quickTags;
+    if (nextTags.length === 0 && !mergedWins) {
+      nextTags = suggestedAutoTags.length > 0 ? suggestedAutoTags : ['🧘 心态稳住'];
+      setQuickTags(nextTags);
+    }
+
+    await db.reviews.put({
+      id: reviewDate,
+      date: reviewDate,
+      mood,
+      energy,
+      sleepHours,
+      quickTags: nextTags,
+      wins: mergedWins,
+      blockers: blockers.trim(),
+      improvement: improvement.trim(),
+      tomorrowFocus: tomorrowFocus.trim(),
+      aiInsight,
+      updatedAt: new Date().toISOString(),
+    });
+    if (line) {
+      setWins(mergedWins);
+      setQuickLine('');
+    }
+    setIsSavedRecord(true);
+    triggerHaptic('celebrate');
+    showToast(
+      reviewDate === today
+        ? `⚡ 15 秒极速复盘已打卡（${nextTags.length} 个标签）！`
+        : `⚡ ${reviewDate} 极速复盘已保存`,
+    );
   };
 
   const handleGenerateInsight = async () => {
     setInsightLoading(true);
     try {
+      const tagSummary = quickTags.length > 0 ? `【今日状态标签】${quickTags.join('、')}` : '';
+      const combinedWins = [tagSummary, wins.trim()].filter(Boolean).join('\n');
       const res = await generateReviewInsight({
         doneTasks,
         totalTasks,
@@ -189,13 +303,14 @@ export const GrowthPage: React.FC = () => {
         mood,
         energy,
         sleepHours,
-        wins,
+        wins: combinedWins,
         blockers,
         improvement,
       });
       setAiInsight(res.text);
       await handleSaveReview(res.text);
     } catch (err) {
+      triggerHaptic('warn');
       showToast(err instanceof Error ? err.message : '生成洞察失败', 'err');
     } finally {
       setInsightLoading(false);
@@ -205,6 +320,7 @@ export const GrowthPage: React.FC = () => {
   const handlePushTomorrowTask = async (rawText: string) => {
     const clean = rawText.trim();
     if (!clean) {
+      triggerHaptic('warn');
       showToast('请先填写内容后再转明日任务', 'info');
       return;
     }
@@ -220,6 +336,7 @@ export const GrowthPage: React.FC = () => {
       order: cnt,
       createdAt: new Date().toISOString(),
     });
+    triggerHaptic('check');
     showToast(`已设为 ${nextDay} 09:30 核心任务`);
   };
 
@@ -341,8 +458,102 @@ export const GrowthPage: React.FC = () => {
           </section>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* 左/主列：身心状态打分 + 复盘三问 */}
+            {/* 左/主列：15 秒极速标签打卡 + 身心打分 + 深度复盘三问 */}
             <div className="space-y-5 lg:col-span-8">
+              {/* ①.5 15 秒极速状态标签打卡卡（睡前困了不用写长文，点标签 + 可选一句话 15 秒保连击！） */}
+              <section className="nb-box space-y-3.5 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 border-2 border-black bg-[#ffe600] px-2 py-0.5 text-[11px] font-black text-black">
+                      <Zap size={12} strokeWidth={2.8} />
+                      15 秒极速打卡
+                    </span>
+                    <h2 className="font-display text-[16px] font-black">今日状态标签</h2>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {suggestedAutoTags.some((t) => !quickTags.includes(t)) && (
+                      <button
+                        type="button"
+                        onClick={handleApplyAutoTags}
+                        className="cursor-pointer border-2 border-[var(--border-ink)] bg-[#1a56ff] px-2 py-0.5 text-[10.5px] font-black text-white transition-transform active:scale-95"
+                      >
+                        + 自动勾选达标项
+                      </button>
+                    )}
+                    <span
+                      className="nb-tag"
+                      style={{
+                        background: isSavedRecord ? '#00b35c' : 'var(--surface-2)',
+                        color: isSavedRecord ? '#ffffff' : 'var(--muted)',
+                      }}
+                    >
+                      {isSavedRecord ? '已打卡 ✓' : `已选 ${quickTags.length} 项`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 12 枚高频包豪斯硬边状态标签 */}
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_REVIEW_TAGS.map((tag) => {
+                    const active = quickTags.includes(tag.id);
+                    const autoHit = suggestedAutoTags.includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => handleToggleQuickTag(tag.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 border-2 px-2.5 py-1.5 text-[12px] font-black transition-all active:scale-95"
+                        style={{
+                          borderColor: 'var(--border-ink)',
+                          background: active ? tag.bg : 'var(--surface-2)',
+                          color: active ? tag.ink : 'var(--text)',
+                          boxShadow: active ? '2.5px 2.5px 0 var(--border-ink)' : 'none',
+                          transform: active ? 'translate(-1px, -1px)' : 'none',
+                        }}
+                      >
+                        <span>{tag.label}</span>
+                        {active ? (
+                          <Check size={12} strokeWidth={3} />
+                        ) : (
+                          autoHit && (
+                            <span
+                              className="inline-block h-1.5 w-1.5 rounded-full bg-[#1a56ff]"
+                              title="今日已达成"
+                            />
+                          )
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 可选一句话速记 + 一键完成 15 秒打卡 */}
+                <div className="flex flex-col gap-2 pt-0.5 sm:flex-row">
+                  <input
+                    type="text"
+                    value={quickLine}
+                    onChange={(e) => setQuickLine(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleQuickCheckIn();
+                      }
+                    }}
+                    placeholder="一句话短评（选填，困了可以直接不写点右侧打卡）"
+                    className="nb-input !py-2 !text-[13px] sm:flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickCheckIn()}
+                    className="nb-btn shrink-0 bg-[#ffe600] px-4 py-2 text-[12.5px] font-black text-black"
+                  >
+                    <Zap size={14} strokeWidth={2.8} />
+                    {isSavedRecord ? '更新极速打卡' : '15 秒完成打卡'}
+                  </button>
+                </div>
+              </section>
+
               {/* ② 身心状态硬边块 */}
               <section className="nb-box space-y-4 p-4 sm:p-5">
                 <div className="flex items-center justify-between">
@@ -366,7 +577,10 @@ export const GrowthPage: React.FC = () => {
                           <button
                             key={m.v}
                             type="button"
-                            onClick={() => setMood(m.v)}
+                            onClick={() => {
+                              triggerHaptic('tap');
+                              setMood(m.v);
+                            }}
                             className="flex h-10 cursor-pointer items-center justify-center border-2 text-[18px] transition-all"
                             style={{
                               borderColor: 'var(--border-ink)',
@@ -395,7 +609,10 @@ export const GrowthPage: React.FC = () => {
                           <button
                             key={val}
                             type="button"
-                            onClick={() => setEnergy(val)}
+                            onClick={() => {
+                              triggerHaptic('tap');
+                              setEnergy(val);
+                            }}
                             className="font-mono-index h-10 cursor-pointer border-2 text-[13px] font-black transition-all"
                             style={{
                               borderColor: 'var(--border-ink)',
@@ -419,7 +636,10 @@ export const GrowthPage: React.FC = () => {
                     >
                       <button
                         type="button"
-                        onClick={() => setSleepHours((v) => Math.max(3, Math.round((v - 0.5) * 10) / 10))}
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setSleepHours((v) => Math.max(3, Math.round((v - 0.5) * 10) / 10));
+                        }}
                         aria-label="减少睡眠时长"
                         className="flex h-7 w-7 cursor-pointer items-center justify-center border border-[var(--border-ink)] font-mono-index text-sm font-black"
                         style={{ background: 'var(--surface)', color: 'var(--text)' }}
@@ -431,7 +651,10 @@ export const GrowthPage: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSleepHours((v) => Math.min(12, Math.round((v + 0.5) * 10) / 10))}
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setSleepHours((v) => Math.min(12, Math.round((v + 0.5) * 10) / 10));
+                        }}
                         aria-label="增加睡眠时长"
                         className="flex h-7 w-7 cursor-pointer items-center justify-center border border-black bg-[#ffe600] font-mono-index text-sm font-black text-black"
                       >
@@ -442,10 +665,10 @@ export const GrowthPage: React.FC = () => {
                 </div>
               </section>
 
-              {/* ③ 复盘三问 + 明日焦点 */}
+              {/* ③ 深度复盘三问（选填） + 明日焦点 */}
               <section className="nb-box space-y-4 p-4 sm:p-5">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-[17px] font-black">复盘三问</h2>
+                  <h2 className="font-display text-[17px] font-black">深度复盘三问（选填）</h2>
                   <span
                     className="nb-tag"
                     style={{
@@ -602,6 +825,23 @@ export const GrowthPage: React.FC = () => {
                               {mEmoji} · 精力 {rev.energy}/5 · {rev.sleepHours}h
                             </span>
                           </div>
+                          {Array.isArray(rev.quickTags) && rev.quickTags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {rev.quickTags.slice(0, 4).map((t) => (
+                                <span
+                                  key={t}
+                                  className="border border-black bg-white px-1.5 py-0.5 text-[10px] font-black text-black"
+                                >
+                                  {t}
+                                </span>
+                              ))}
+                              {rev.quickTags.length > 4 && (
+                                <span className="border border-black bg-[#0a0a0a] px-1.5 py-0.5 font-mono-index text-[10px] font-black text-[#ffe600]">
+                                  +{rev.quickTags.length - 4}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {rev.wins && (
                             <div className="line-clamp-2 text-[12.5px] font-bold">
                               成果：{rev.wins}

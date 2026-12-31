@@ -17,6 +17,7 @@ import {
 import type { TaskItem, UserTargets } from '../types/models';
 import { WeekPlanner } from '../components/WeekPlanner';
 import { WaterWaveFill } from '../components/WaterWaveFill';
+import { triggerHaptic } from '../lib/haptics';
 import { showToast } from '../lib/toast';
 
 /** 从 timeSlot 提取标准 HH:mm 排序键（无时间排在末尾） */
@@ -222,12 +223,19 @@ export const TodayPage: React.FC = () => {
   };
 
   const handleToggleTask = async (task: TaskItem, idx: number) => {
-    await db.tasks.update(task.id, { done: !task.done });
+    const nextDone = !task.done;
+    await db.tasks.update(task.id, { done: nextDone });
+    if (nextDone) {
+      triggerHaptic(doneCount + 1 >= totalCount && totalCount > 0 ? 'celebrate' : 'check');
+    } else {
+      triggerHaptic('tap');
+    }
     triggerCameraFocus(idx);
   };
 
   const handleHeroQuickComplete = async () => {
     if (!activeTask) {
+      triggerHaptic('tap');
       if (totalCount === 0) {
         quickTitleRef.current?.focus();
         showToast('在下方时间轴输入今天第一项任务吧', 'info');
@@ -237,6 +245,7 @@ export const TodayPage: React.FC = () => {
       return;
     }
     await db.tasks.update(activeTask.id, { done: true });
+    triggerHaptic(doneCount + 1 >= totalCount ? 'celebrate' : 'check');
     showToast(`✓ 已完成 ${activeTask.timeSlot ? `${activeTask.timeSlot} · ` : ''}${activeTask.title}`);
   };
 
@@ -244,6 +253,7 @@ export const TodayPage: React.FC = () => {
     if (cascadeRunning || sortedTasks.length === 0) return;
     const allDone = sortedTasks.every((t) => t.done);
     if (allDone) {
+      triggerHaptic('warn');
       await Promise.all(sortedTasks.map((t) => db.tasks.update(t.id, { done: false })));
       showToast('已重置当日时间轴状态', 'info');
       return;
@@ -255,8 +265,11 @@ export const TodayPage: React.FC = () => {
         await db.tasks.update(item.t.id, { done: true });
         triggerCameraFocus(item.i);
         if (step === pending.length - 1) {
+          triggerHaptic('celebrate');
           setCascadeRunning(false);
           showToast('🎉 当日时间轴任务已全部清零！');
+        } else {
+          triggerHaptic('check');
         }
       }, step * 390);
     });
@@ -279,19 +292,23 @@ export const TodayPage: React.FC = () => {
       createdAt: new Date().toISOString(),
     });
     setNewTitle('');
+    triggerHaptic('check');
     showToast(validTime ? `已排入 ${validTime} · ${title}` : `已加入清单：${title}`);
   };
 
   const handleAddWater = async (amount: number) => {
     try {
+      const crossedGoal = waterTotal < targets.waterGoalMl && waterTotal + amount >= targets.waterGoalMl;
       await db.waterLogs.add({
         id: uid('water'),
         date: selectedDate,
         amount,
         time: nowTimeStr(),
       });
-      showToast(`饮水 +${amount} ml`);
+      triggerHaptic(crossedGoal ? 'celebrate' : 'water');
+      showToast(crossedGoal ? `🎉 饮水 +${amount} ml，今日喝水目标已达标！` : `饮水 +${amount} ml`);
     } catch {
+      triggerHaptic('warn');
       showToast('饮水记录写入失败，请刷新重试', 'err');
     }
   };
@@ -300,6 +317,7 @@ export const TodayPage: React.FC = () => {
     if (waterLogs.length === 0) return;
     const latest = waterLogs[waterLogs.length - 1];
     await db.waterLogs.delete(latest.id);
+    triggerHaptic('warn');
     showToast(`已撤销 ${latest.amount} ml`, 'info');
   };
 

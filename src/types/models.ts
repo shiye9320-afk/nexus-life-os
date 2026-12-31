@@ -123,6 +123,8 @@ export interface DailyReviewItem {
   mood: number; // 1-5
   energy: number; // 1-5
   sleepHours: number;
+  /** 15 秒极速复盘状态标签（如「🏋️ 泵感拉满」「💧 饮水达标」等） */
+  quickTags?: string[];
   wins: string;
   blockers: string;
   improvement: string;

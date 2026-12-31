@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RestTimerPlugin.class);
         registerPlugin(WidgetBridgePlugin.class);
         registerPlugin(AppUpdaterPlugin.class);
+        registerPlugin(HapticsPlugin.class);
         super.onCreate(savedInstanceState);
         handleNotificationIntent(getIntent(), false);
         // 首次启动即确保每日未复盘多次提醒闹钟链处于激活就绪态

@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { showToast } from './toast';
+import { triggerHaptic } from './haptics';
 
 const STORAGE_KEY = 'roseonly-rest-timer-v1';
 
@@ -468,6 +469,7 @@ if (state.running && state.endAt && state.endAt > Date.now()) {
 
 /** 启动全新组间休息倒计时（状态栏实时走秒 + 系统真闹钟穿透划后台/锁屏） */
 export async function startRestTimer(sec: number, label = '组间休息') {
+  triggerHaptic('check');
   const cleanSec = Math.max(5, Math.round(sec));
   const endAt = Date.now() + cleanSec * 1000;
   finishingGuardEndAt = null;
@@ -509,6 +511,7 @@ export async function startRestTimer(sec: number, label = '组间休息') {
 /** 暂停倒计时并撤销原生状态栏与真闹钟 */
 export async function pauseRestTimer() {
   if (!state.running) return;
+  triggerHaptic('tap');
   const left = computeLeftSec(state);
   stopTickLoop();
   state = {
@@ -527,6 +530,7 @@ export async function pauseRestTimer() {
 /** 恢复已暂停的倒计时并重新挂起原生状态栏倒数与系统真闹钟 */
 export async function resumeRestTimer() {
   if (state.running || state.pausedLeftSec <= 0) return;
+  triggerHaptic('check');
   const endAt = Date.now() + state.pausedLeftSec * 1000;
   finishingGuardEndAt = null;
   state = {
@@ -548,6 +552,7 @@ export async function resumeRestTimer() {
 
 /** 重置清零并彻底关闭状态栏通知与系统真闹钟 */
 export async function resetRestTimer() {
+  triggerHaptic('tap');
   stopTickLoop();
   state = {
     ...state,

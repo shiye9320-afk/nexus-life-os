@@ -55,6 +55,7 @@ import {
 import { formatShortDay, nowTimeStr, recentDateKeys, toDateKey, uid } from '../lib/date';
 import type { BodyMetricRecord, MealType, UserTargets, WorkoutLogItem } from '../types/models';
 import { showToast } from '../lib/toast';
+import { triggerHaptic } from '../lib/haptics';
 import { WaterWaveFill } from '../components/WaterWaveFill';
 
 type SubTab = 'diet' | 'workout';
@@ -358,9 +359,11 @@ export const DisciplinePage: React.FC = () => {
     if (existing && existing.done) {
       await db.workouts.delete(existing.id);
       patchDraft(ex, { setsDone: 0 });
+      triggerHaptic('tap');
       showToast(`已取消打卡：${ex.title}`, 'info');
     } else {
       await upsertExerciseLog(ex, { ...curr, setsDone: ex.sets, done: true });
+      triggerHaptic('celebrate');
     }
   };
 
@@ -374,9 +377,13 @@ export const DisciplinePage: React.FC = () => {
       true,
     );
     if (allSetsDone) {
+      triggerHaptic('celebrate');
       showToast(`🔥 ${ex.title} 全部 ${ex.sets} 组完成！`);
     } else if (nextSets > curr.setsDone && ex.kind !== 'recovery') {
+      triggerHaptic('check');
       showToast(`${ex.title} 第 ${nextSets}/${ex.sets} 组完成，可点右侧倒计时休息`, 'info');
+    } else {
+      triggerHaptic('tap');
     }
   };
 
@@ -420,8 +427,11 @@ export const DisciplinePage: React.FC = () => {
 
   const addWater = async (ml: number) => {
     if (!Number.isFinite(ml) || ml <= 0) return;
-    await db.waterLogs.add({ id: uid('w'), date: today, amount: Math.round(ml), time: nowTimeStr() });
-    showToast(`饮水 +${Math.round(ml)} ml`);
+    const inc = Math.round(ml);
+    const crossedGoal = todayWaterTotal < targets.waterGoalMl && todayWaterTotal + inc >= targets.waterGoalMl;
+    await db.waterLogs.add({ id: uid('w'), date: today, amount: inc, time: nowTimeStr() });
+    triggerHaptic(crossedGoal ? 'celebrate' : 'water');
+    showToast(crossedGoal ? `🎉 饮水 +${inc} ml，今日喝水已达标！` : `饮水 +${inc} ml`);
   };
 
   const handleAddMeal = async (e: React.FormEvent) => {
@@ -438,6 +448,7 @@ export const DisciplinePage: React.FC = () => {
     });
     setFoodName('');
     setFoodCal('');
+    triggerHaptic('check');
     showToast('饮食已记录');
   };
 
@@ -450,6 +461,7 @@ export const DisciplinePage: React.FC = () => {
       calories,
       time: nowTimeStr(),
     });
+    triggerHaptic('check');
     showToast(`已记：${name} (${calories} kcal)`);
   };
 

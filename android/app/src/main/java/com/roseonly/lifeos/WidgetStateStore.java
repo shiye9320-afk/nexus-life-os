@@ -511,23 +511,7 @@ public class WidgetStateStore {
     }
 
     private static void vibrateTap(Context context) {
-        try {
-            Vibrator vibrator = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) vibrator = vm.getDefaultVibrator();
-            } else {
-                vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
-            }
-            if (vibrator == null || !vibrator.hasVibrator()) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(32L, VibrationEffect.DEFAULT_AMPLITUDE));
-            } else {
-                //noinspection deprecation
-                vibrator.vibrate(32L);
-            }
-        } catch (Throwable ignored) {
-            // 忽略无震动权限设备
-        }
+        // 与 App 内喝水保持一致的双击水滴触感波形
+        HapticsPlugin.playHaptic(context, "water");
     }
 }

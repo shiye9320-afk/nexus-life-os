@@ -13,6 +13,7 @@ import {
 import { applyTheme, getSavedThemePreference, resolveTheme, subscribeTheme } from '../lib/theme';
 import type { ResolvedTheme, ThemePreference } from '../types/models';
 import { showToast } from '../lib/toast';
+import { triggerHaptic } from '../lib/haptics';
 import { CommandSheet } from './CommandSheet';
 import { AccountAvatar } from './AccountAvatar';
 import { NavColorIcon, type NavIconId } from './NavColorIcon';
@@ -106,6 +107,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   }, []);
 
   const cycleTheme = () => {
+    triggerHaptic('tap');
     const order: ResolvedTheme[] = ['paper', 'matcha', 'dark'];
     const next = order[(order.indexOf(resolved) + 1) % order.length];
     const r = applyTheme(next);
@@ -115,6 +117,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   };
 
   const selectTheme = (skin: ThemePreference) => {
+    triggerHaptic('tap');
     const r = applyTheme(skin);
     setResolved(r);
     const meta = SKIN_CYCLE.find((s) => s.id === skin);
@@ -203,6 +206,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <NavLink
                 key={to}
                 to={to}
+                onClick={() => triggerHaptic('tap')}
                 className="group flex items-center justify-between border-[2.5px] px-2.5 py-2 transition-all"
                 style={{
                   background: isActive ? '#ffe600' : 'var(--surface)',
@@ -394,6 +398,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               <NavLink
                 key={to}
                 to={to}
+                onClick={() => triggerHaptic('tap')}
                 aria-label={label}
                 className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-black transition-colors"
                 style={{
