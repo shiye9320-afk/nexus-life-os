@@ -10,6 +10,8 @@ interface WeekPlannerProps {
   onSelectDate: (dateKey: string) => void;
   /** 可选：每日打卡活跃状态点（'full' 蓝 | 'partial' 黄 | 'none'） */
   getDayStatus?: (dateKey: string) => 'full' | 'partial' | 'none';
+  /** 可选：重要日颜色标注 */
+  getDayMark?: (dateKey: string) => { bg: string; ink: string; label: string } | null;
 }
 
 /** 计算 dateKey 所在周的周一 YYYY-MM-DD */
@@ -32,6 +34,7 @@ export const WeekPlanner: React.FC<WeekPlannerProps> = ({
   today,
   onSelectDate,
   getDayStatus,
+  getDayMark,
 }) => {
   const [y, m] = selectedDate.split('-').map(Number);
   const monthLabel = `${y}年${m}月`;
@@ -58,6 +61,8 @@ export const WeekPlanner: React.FC<WeekPlannerProps> = ({
     }
   };
 
+  const selectedMark = getDayMark ? getDayMark(selectedDate) : null;
+
   return (
     <div
       tabIndex={0}
@@ -66,7 +71,7 @@ export const WeekPlanner: React.FC<WeekPlannerProps> = ({
       className="nb-box p-3.5 outline-none focus:ring-2 focus:ring-[#1a56ff]"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div>
+        <div className="flex min-w-0 items-center gap-2">
           <div
             key={swapTick}
             className="mose-blur-swap font-display text-[18px] font-black leading-tight"
@@ -74,6 +79,14 @@ export const WeekPlanner: React.FC<WeekPlannerProps> = ({
           >
             {monthLabel}
           </div>
+          {selectedMark && (
+            <span
+              className="truncate border-2 border-black px-1.5 py-0.5 text-[10px] font-black"
+              style={{ background: selectedMark.bg, color: selectedMark.ink }}
+            >
+              ★ {selectedMark.label}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -114,26 +127,38 @@ export const WeekPlanner: React.FC<WeekPlannerProps> = ({
           const isSelected = dk === selectedDate;
           const isTodayCell = dk === today;
           const status = getDayStatus ? getDayStatus(dk) : 'none';
+          const mark = getDayMark ? getDayMark(dk) : null;
 
           return (
             <button
               key={dk}
               type="button"
               onClick={() => onSelectDate(dk)}
-              aria-label={`${dk}${isTodayCell ? ' 今天' : ''}`}
+              aria-label={`${dk}${isTodayCell ? ' 今天' : ''}${mark ? ` ${mark.label}` : ''}`}
               aria-pressed={isSelected}
-              className="flex cursor-pointer flex-col items-center justify-center border-2 py-2 transition-all active:scale-95"
+              className="relative flex cursor-pointer flex-col items-center justify-center overflow-hidden border-2 py-2 transition-all active:scale-95"
               style={{
                 borderColor: isSelected
                   ? 'var(--border-ink)'
-                  : isTodayCell
-                    ? 'var(--nb-red)'
-                    : 'transparent',
+                  : mark
+                    ? mark.bg
+                    : isTodayCell
+                      ? 'var(--nb-red)'
+                      : 'transparent',
                 background: isSelected ? 'var(--nb-black)' : 'var(--surface-2)',
                 color: isSelected ? '#ffe600' : 'var(--text)',
-                boxShadow: isSelected ? '2px 2px 0 var(--nb-red)' : 'none',
+                boxShadow: isSelected
+                  ? `2px 2px 0 ${mark ? mark.bg : 'var(--nb-red)'}`
+                  : 'none',
               }}
             >
+              {mark && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 top-0 h-[4px]"
+                  style={{ background: mark.bg }}
+                />
+              )}
               <span
                 className="font-mono-index text-[9.5px] font-bold uppercase"
                 style={{ opacity: isSelected ? 0.88 : 0.6 }}

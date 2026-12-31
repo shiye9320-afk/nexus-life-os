@@ -147,6 +147,17 @@ export interface UserTargets {
   nickname: string;
 }
 
+export type DayMarkColor = 'red' | 'yellow' | 'blue' | 'green' | 'black';
+
+export interface DayMarkInfo {
+  color: DayMarkColor;
+  /** 可选短标签（如「上胸破PR」「纪念日」「面试日」） */
+  label?: string;
+  updatedAt: string;
+}
+
+export type DayMarksMap = Record<string, DayMarkInfo>;
+
 export interface KvItem {
   key: string;
   value: unknown;

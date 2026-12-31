@@ -31,6 +31,7 @@ import {
   Vibrate,
 } from 'lucide-react';
 import { AccountAvatar } from '../components/AccountAvatar';
+import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
 import { processAvatarFile } from '../lib/avatar';
 import {
   isHapticsEnabled,
@@ -152,6 +153,8 @@ export const MePage: React.FC = () => {
 
   const targetsRow = useLiveQuery(() => db.kv.get('targets'), []);
   const aiRow = useLiveQuery(() => db.kv.get('aiConfig'), []);
+  const dayMarksRow = useLiveQuery(() => db.kv.get(DAY_MARKS_KV_KEY), []);
+  const dayMarks = useMemo(() => normalizeDayMarks(dayMarksRow?.value), [dayMarksRow]);
 
   const [targetsForm, setTargetsForm] = useState<UserTargets>(DEFAULT_TARGETS);
   const [aiForm, setAiForm] = useState<AiConfig>(DEFAULT_AI_CONFIG);
@@ -705,6 +708,8 @@ export const MePage: React.FC = () => {
             const sc = d.activeCount;
             const isToday = d.date === today;
             const isMonthStart = idx > 0 && d.dayNum === '01';
+            const mark = dayMarks[d.date];
+            const markPreset = getDayMarkPreset(mark?.color);
             const bg =
               sc === 0
                 ? 'var(--surface-2)'
@@ -730,17 +735,36 @@ export const MePage: React.FC = () => {
               <button
                 key={d.date}
                 type="button"
-                onClick={() =>
-                  showToast(`${d.label}（周${d.wk}）· ${sc}/4 维 · ${d.value} 分`, 'info')
-                }
+                onClick={() => {
+                  triggerHaptic('tap');
+                  const markText = markPreset
+                    ? ` · ★ ${mark?.label || markPreset.defaultLabel}`
+                    : '';
+                  showToast(`${d.label}（周${d.wk}）· ${sc}/4 维 · ${d.value} 分${markText}`, 'info');
+                }}
                 className="relative flex cursor-pointer flex-col items-center justify-center border-2 px-0.5 py-2 transition-transform active:scale-95"
                 style={{
-                  borderColor: isToday ? '#ff2e2e' : 'var(--border-ink)',
+                  borderColor: markPreset
+                    ? markPreset.bg
+                    : isToday
+                      ? '#ff2e2e'
+                      : 'var(--border-ink)',
                   background: bg,
                   color: ink,
-                  boxShadow: isToday ? '2px 2px 0 #ff2e2e' : 'none',
+                  boxShadow: markPreset
+                    ? `2px 2px 0 ${markPreset.bg}`
+                    : isToday
+                      ? '2px 2px 0 #ff2e2e'
+                      : 'none',
                 }}
               >
+                {markPreset && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-0.5 top-0.5 h-2 w-2 border border-black"
+                    style={{ background: markPreset.bg }}
+                  />
+                )}
                 <span
                   className="text-[9px] font-bold leading-none"
                   style={{

@@ -17,6 +17,7 @@ import {
 import type { TaskItem, UserTargets } from '../types/models';
 import { WeekPlanner } from '../components/WeekPlanner';
 import { WaterWaveFill } from '../components/WaterWaveFill';
+import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
 import { triggerHaptic } from '../lib/haptics';
 import { showToast } from '../lib/toast';
 
@@ -94,6 +95,8 @@ export const TodayPage: React.FC = () => {
 
   const targetsRow = useLiveQuery(() => db.kv.get('targets'), []);
   const targets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
+  const dayMarksRow = useLiveQuery(() => db.kv.get(DAY_MARKS_KV_KEY), []);
+  const dayMarks = useMemo(() => normalizeDayMarks(dayMarksRow?.value), [dayMarksRow]);
 
   // 当前所选日期业务数据
   const rawTasks =
@@ -494,6 +497,12 @@ export const TodayPage: React.FC = () => {
           today={today}
           onSelectDate={setSelectedDate}
           getDayStatus={getDayStatus}
+          getDayMark={(dk) => {
+            const m = dayMarks[dk];
+            const p = getDayMarkPreset(m?.color);
+            if (!m || !p) return null;
+            return { bg: p.bg, ink: p.ink, label: m.label || p.defaultLabel };
+          }}
         />
       </div>
 
@@ -579,10 +588,10 @@ export const TodayPage: React.FC = () => {
           </div>
         </button>
 
-        {/* 04 复盘（纯黑高对比反白卡） */}
+        {/* 04 复盘（纯黑高对比反白卡，直达当前所选日期复盘） */}
         <button
           type="button"
-          onClick={() => navigate('/growth?tab=review')}
+          onClick={() => navigate(`/growth?tab=review&date=${selectedDate}`)}
           className="nb-btn flex flex-col items-stretch justify-between !bg-[#0a0a0a] p-3.5 text-left text-white"
         >
           <div className="flex items-center justify-between gap-1">

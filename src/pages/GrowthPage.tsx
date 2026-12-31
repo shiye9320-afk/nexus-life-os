@@ -10,14 +10,31 @@ import {
   ArrowRightCircle,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Zap,
   Check,
+  Bookmark,
+  X,
+  Calendar,
+  ListChecks,
+  Dumbbell,
+  Droplets,
+  Lightbulb,
 } from 'lucide-react';
 import { db, DEFAULT_TARGETS } from '../lib/db';
 import { generateReviewInsight } from '../lib/ai';
 import { formatZhDate, shiftDateKey, toDateKey, uid } from '../lib/date';
 import { triggerHaptic } from '../lib/haptics';
-import type { NoteType, UserTargets } from '../types/models';
+import {
+  clearDayMark,
+  DAY_MARK_PRESETS,
+  DAY_MARKS_KV_KEY,
+  getDayMarkPreset,
+  normalizeDayMarks,
+  saveDayMark,
+} from '../lib/dayMarks';
+import type { DayMarkColor, NoteType, UserTargets } from '../types/models';
 import { showToast } from '../lib/toast';
 
 type GrowthTab = 'review' | 'notes';
@@ -101,9 +118,12 @@ export const GrowthPage: React.FC = () => {
     });
   }, [notes, searchText, filterType]);
 
-  // 每日复盘状态
+  // 每日复盘状态（支持通过 ?date=YYYY-MM-DD 直达某天复盘）
   const today = toDateKey();
-  const [reviewDate, setReviewDate] = useState(today);
+  const [reviewDate, setReviewDate] = useState(() => {
+    const qd = searchParams.get('date');
+    return qd && /^\d{4}-\d{2}-\d{2}$/.test(qd) ? qd : today;
+  });
   const [mood, setMood] = useState(4);
   const [energy, setEnergy] = useState(4);
   const [sleepHours, setSleepHours] = useState(7.5);
@@ -117,8 +137,28 @@ export const GrowthPage: React.FC = () => {
   const [isSavedRecord, setIsSavedRecord] = useState(false);
   const [insightLoading, setInsightLoading] = useState(false);
 
+  // 当日完整内容回顾抽屉 + 重要日颜色标注器 + 复盘月历状态
+  const [showDayDetail, setShowDayDetail] = useState(false);
+  const [showMarkPicker, setShowMarkPicker] = useState(false);
+  const [markColorDraft, setMarkColorDraft] = useState<DayMarkColor>('red');
+  const [markLabelDraft, setMarkLabelDraft] = useState('');
+  const [archiveFilter, setArchiveFilter] = useState<'all' | 'marked'>('all');
+  const [calMonth, setCalMonth] = useState(() => {
+    const [y, m] = today.split('-').map(Number);
+    return { year: y, month: m };
+  });
+
+  useEffect(() => {
+    const qd = searchParams.get('date');
+    if (qd && /^\d{4}-\d{2}-\d{2}$/.test(qd) && qd !== reviewDate) {
+      setReviewDate(qd);
+    }
+  }, [searchParams, reviewDate]);
+
   const targetsRow = useLiveQuery(() => db.kv.get('targets'), []);
   const targets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
+  const dayMarksRow = useLiveQuery(() => db.kv.get(DAY_MARKS_KV_KEY), []);
+  const dayMarks = useMemo(() => normalizeDayMarks(dayMarksRow?.value), [dayMarksRow]);
 
   const dayTasks =
     useLiveQuery(() => db.tasks.where('date').equals(reviewDate).toArray(), [reviewDate]) ?? [];
@@ -126,14 +166,120 @@ export const GrowthPage: React.FC = () => {
     useLiveQuery(() => db.waterLogs.where('date').equals(reviewDate).toArray(), [reviewDate]) ?? [];
   const dayWorkouts =
     useLiveQuery(() => db.workouts.where('date').equals(reviewDate).toArray(), [reviewDate]) ?? [];
-  const recentReviews =
-    useLiveQuery(() => db.reviews.orderBy('date').reverse().limit(7).toArray(), []) ?? [];
+  const dayMeals =
+    useLiveQuery(() => db.meals.where('date').equals(reviewDate).toArray(), [reviewDate]) ?? [];
+  const allReviews =
+    useLiveQuery(() => db.reviews.orderBy('date').reverse().toArray(), []) ?? [];
+  const recentReviews = useMemo(() => allReviews.slice(0, 10), [allReviews]);
+
+  const sortedDayTasks = useMemo(
+    () =>
+      [...dayTasks].sort((a, b) => {
+        const ta = a.timeSlot || '99:99';
+        const tb = b.timeSlot || '99:99';
+        if (ta !== tb) return ta.localeCompare(tb);
+        return a.order - b.order;
+      }),
+    [dayTasks],
+  );
+
+  const dayNotes = useMemo(
+    () =>
+      notes.filter((n) => {
+        try {
+          return toDateKey(new Date(n.createdAt)) === reviewDate;
+        } catch {
+          return false;
+        }
+      }),
+    [notes, reviewDate],
+  );
 
   const doneTasks = dayTasks.filter((t) => t.done).length;
   const totalTasks = dayTasks.length;
   const waterMl = dayWater.reduce((s, x) => s + x.amount, 0);
+  const mealKcal = dayMeals.reduce((s, m) => s + m.calories, 0);
   const workoutMins = dayWorkouts.filter((w) => w.done).reduce((s, w) => s + w.durationMin, 0);
   const workoutCount = dayWorkouts.filter((w) => w.done).length;
+  const totalDayDetailItems =
+    dayTasks.length + dayWorkouts.length + dayWater.length + dayMeals.length + dayNotes.length;
+
+  const currentDayMark = dayMarks[reviewDate] ?? null;
+  const currentMarkPreset = getDayMarkPreset(currentDayMark?.color);
+
+  useEffect(() => {
+    const [y, m] = reviewDate.split('-').map(Number);
+    if (y && m) {
+      setCalMonth({ year: y, month: m });
+    }
+    const existingMark = dayMarks[reviewDate];
+    if (existingMark) {
+      setMarkColorDraft(existingMark.color);
+      setMarkLabelDraft(existingMark.label ?? '');
+    } else {
+      setMarkColorDraft('red');
+      setMarkLabelDraft('');
+    }
+  }, [reviewDate, dayMarks]);
+
+  const reviewByDate = useMemo(() => {
+    const map = new Map<string, (typeof allReviews)[number]>();
+    for (const r of allReviews) map.set(r.date, r);
+    return map;
+  }, [allReviews]);
+
+  const markedDatesSorted = useMemo(
+    () => Object.keys(dayMarks).sort((a, b) => b.localeCompare(a)),
+    [dayMarks],
+  );
+
+  /** 生成当前月历的 7 列格子（周一至周日） */
+  const calendarCells = useMemo(() => {
+    const { year, month } = calMonth;
+    const mm = String(month).padStart(2, '0');
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+    const cells: Array<{ key: string; day: number } | null> = [];
+    for (let i = 0; i < firstWeekday; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({ key: `${year}-${mm}-${String(d).padStart(2, '0')}`, day: d });
+    }
+    return cells;
+  }, [calMonth]);
+
+  const shiftCalMonth = (delta: number) => {
+    triggerHaptic('tap');
+    setCalMonth(({ year, month }) => {
+      const dt = new Date(year, month - 1 + delta, 1);
+      return { year: dt.getFullYear(), month: dt.getMonth() + 1 };
+    });
+  };
+
+  const handleSelectDate = (nextDate: string, openDetail = false) => {
+    triggerHaptic('tap');
+    setReviewDate(nextDate);
+    if (openDetail) setShowDayDetail(true);
+  };
+
+  const handleSaveMark = async (colorOverride?: DayMarkColor) => {
+    const targetColor = colorOverride ?? markColorDraft;
+    setMarkColorDraft(targetColor);
+    await saveDayMark(reviewDate, targetColor, markLabelDraft);
+    const preset = getDayMarkPreset(targetColor);
+    triggerHaptic('check');
+    showToast(
+      `已将 ${formatZhDate(reviewDate)} 标注为「${markLabelDraft.trim() || preset?.defaultLabel || '重要日'}」`,
+    );
+    setShowMarkPicker(false);
+  };
+
+  const handleClearMark = async () => {
+    await clearDayMark(reviewDate);
+    setMarkLabelDraft('');
+    setShowMarkPicker(false);
+    triggerHaptic('warn');
+    showToast(`已清除 ${formatZhDate(reviewDate)} 的颜色标注`, 'info');
+  };
 
   useEffect(() => {
     let active = true;
@@ -397,17 +543,51 @@ export const GrowthPage: React.FC = () => {
       {/* ================= 子页 1：每日 3 分钟复盘 ================= */}
       {tab === 'review' && (
         <div className="space-y-5">
-          {/* ① 全幅纯黑自动客观快照条（无预算支出格） */}
+          {/* ① 全幅纯黑自动客观快照条 + 重要日颜色标注 + 当日完整内容展开回顾 */}
           <section
             className="-mx-4 border-y-[3px] bg-[#0a0a0a] px-4 py-4 text-white sm:mx-0 sm:border-x-[3px] sm:px-5"
-            style={{ borderColor: 'var(--border-ink)' }}
+            style={{
+              borderColor: currentMarkPreset ? currentMarkPreset.bg : 'var(--border-ink)',
+            }}
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12px] font-black text-white/80">当日数据快照</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[12px] font-black text-white/80">当日数据快照</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setShowMarkPicker((v) => !v);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 border-2 px-2 py-0.5 text-[11px] font-black transition-transform active:scale-95"
+                  style={
+                    currentMarkPreset
+                      ? {
+                          background: currentMarkPreset.bg,
+                          color: currentMarkPreset.ink,
+                          borderColor: '#ffffff',
+                        }
+                      : {
+                          background: '#1a1a1a',
+                          color: '#ffe600',
+                          borderColor: 'rgba(255,255,255,0.45)',
+                        }
+                  }
+                  title="为重要日子标注颜色与名称"
+                >
+                  <Bookmark size={11} strokeWidth={2.8} />
+                  <span>
+                    {currentMarkPreset
+                      ? currentDayMark?.label || currentMarkPreset.defaultLabel
+                      : '标色重要日'}
+                  </span>
+                </button>
+              </div>
+
               <div className="inline-flex items-center gap-1 border-2 border-white/40 bg-[#161616] px-1 py-0.5">
                 <button
                   type="button"
-                  onClick={() => setReviewDate(shiftDateKey(reviewDate, -1))}
+                  onClick={() => handleSelectDate(shiftDateKey(reviewDate, -1))}
                   className="grid h-7 w-7 cursor-pointer place-items-center hover:bg-white/10"
                   aria-label="前一天复盘"
                 >
@@ -415,7 +595,7 @@ export const GrowthPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReviewDate(today)}
+                  onClick={() => handleSelectDate(today)}
                   className="font-mono-index cursor-pointer px-2 text-[11.5px] font-black"
                   style={{ color: reviewDate === today ? '#ffe600' : '#ffffff' }}
                 >
@@ -424,7 +604,7 @@ export const GrowthPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReviewDate(shiftDateKey(reviewDate, 1))}
+                  onClick={() => handleSelectDate(shiftDateKey(reviewDate, 1))}
                   className="grid h-7 w-7 cursor-pointer place-items-center hover:bg-white/10"
                   aria-label="后一天复盘"
                 >
@@ -433,28 +613,322 @@ export const GrowthPage: React.FC = () => {
               </div>
             </div>
 
+            {/* 重要日 5 色标注展开条 */}
+            {showMarkPicker && (
+              <div className="mb-3.5 space-y-2.5 border-2 border-white/35 bg-[#151515] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-black text-[#ffe600]">
+                    为 {formatZhDate(reviewDate)} 选一个重要日标注色
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowMarkPicker(false)}
+                    className="grid h-6 w-6 cursor-pointer place-items-center border border-white/40 text-white/75 hover:text-white"
+                    aria-label="关闭标色面板"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-5 gap-1.5">
+                  {DAY_MARK_PRESETS.map((p) => {
+                    const selected = markColorDraft === p.color;
+                    return (
+                      <button
+                        key={p.color}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setMarkColorDraft(p.color);
+                        }}
+                        className="flex cursor-pointer flex-col items-center justify-center gap-0.5 border-2 px-1 py-1.5 text-[10.5px] font-black transition-transform active:scale-95"
+                        style={{
+                          background: p.bg,
+                          color: p.ink,
+                          borderColor: selected ? '#ffffff' : 'rgba(255,255,255,0.2)',
+                          boxShadow: selected ? '0 0 0 2px #ffe600' : 'none',
+                        }}
+                      >
+                        <span className="leading-none">{p.name}</span>
+                        <span className="text-[9px] opacity-80">{p.defaultLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    maxLength={14}
+                    value={markLabelDraft}
+                    onChange={(e) => setMarkLabelDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSaveMark();
+                      }
+                    }}
+                    placeholder="重要日名称（选填，如：卧推破70kg / 纪念日 / 面试通过）"
+                    className="flex-1 border-2 border-white/40 bg-[#0a0a0a] px-2.5 py-1.5 text-[12px] font-bold text-white placeholder:text-white/45 focus:border-[#ffe600] focus:outline-none"
+                  />
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveMark()}
+                      className="flex-1 cursor-pointer border-2 border-white bg-[#ffe600] px-3 py-1.5 text-[11.5px] font-black text-black sm:flex-none"
+                    >
+                      保存标色
+                    </button>
+                    {currentDayMark && (
+                      <button
+                        type="button"
+                        onClick={() => void handleClearMark()}
+                        className="cursor-pointer border-2 border-white/40 bg-[#222222] px-2.5 py-1.5 text-[11.5px] font-black text-[#ff7373]"
+                      >
+                        清除
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2.5">
-              <div className="border-2 border-white/30 bg-[#161616] px-3 py-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setShowDayDetail((v) => !v);
+                }}
+                className="cursor-pointer border-2 border-white/30 bg-[#161616] px-3 py-2.5 text-left transition-colors hover:border-[#ffe600]"
+              >
                 <div className="font-mono-index text-[10px] text-white/60">任务达成</div>
                 <div className="font-mono-index mt-1 text-[22px] font-black text-[#ffe600]">
                   {doneTasks}/{totalTasks}
                 </div>
-              </div>
-              <div className="border-2 border-white/30 bg-[#161616] px-3 py-2.5">
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setShowDayDetail((v) => !v);
+                }}
+                className="cursor-pointer border-2 border-white/30 bg-[#161616] px-3 py-2.5 text-left transition-colors hover:border-[#6ea8ff]"
+              >
                 <div className="font-mono-index text-[10px] text-white/60">今日饮水</div>
                 <div className="font-mono-index mt-1 text-[22px] font-black text-[#6ea8ff]">
                   {waterMl}
                   <span className="ml-0.5 text-[11px]">ml</span>
                 </div>
-              </div>
-              <div className="border-2 border-white/30 bg-[#161616] px-3 py-2.5">
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setShowDayDetail((v) => !v);
+                }}
+                className="cursor-pointer border-2 border-white/30 bg-[#161616] px-3 py-2.5 text-left transition-colors hover:border-[#ff7373]"
+              >
                 <div className="font-mono-index text-[10px] text-white/60">运动时长</div>
                 <div className="font-mono-index mt-1 text-[22px] font-black text-[#ff7373]">
                   {workoutMins}
                   <span className="ml-0.5 text-[11px]">min</span>
                 </div>
-              </div>
+              </button>
             </div>
+
+            {/* 查看复盘当天完整内容折叠切换条 */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setShowDayDetail((v) => !v);
+              }}
+              aria-expanded={showDayDetail}
+              className="mt-3 flex w-full cursor-pointer items-center justify-between gap-2 border-2 border-white/30 bg-[#161616] px-3 py-2 text-[11.5px] font-black text-white/90 transition-colors hover:border-[#ffe600] hover:text-[#ffe600]"
+            >
+              <span className="truncate">
+                查看 {formatZhDate(reviewDate)} 当天完整内容（任务 {dayTasks.length} · 训练 {dayWorkouts.length} · 饮水/饮食 {dayWater.length + dayMeals.length} · 笔记 {dayNotes.length}）
+              </span>
+              {showDayDetail ? (
+                <ChevronUp size={15} className="shrink-0" />
+              ) : (
+                <ChevronDown size={15} className="shrink-0" />
+              )}
+            </button>
+
+            {/* 展开后的当日完整记录明细（任务 + 健身 + 饮水/饮食 + 灵光笔记） */}
+            {showDayDetail && (
+              <div className="mt-2.5 space-y-3 border-2 border-white/25 bg-[#121212] p-3 text-white">
+                {totalDayDetailItems === 0 ? (
+                  <div className="py-4 text-center text-[12px] font-bold text-white/60">
+                    {formatZhDate(reviewDate)} 暂无任务、运动、饮食或笔记记录。
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {/* 1. 当日任务清单 */}
+                    <div className="space-y-1.5 border border-white/20 bg-[#191919] p-2.5">
+                      <div className="flex items-center justify-between text-[11.5px] font-black text-[#ffe600]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <ListChecks size={13} />
+                          当日任务清单
+                        </span>
+                        <span className="font-mono-index text-[10.5px] text-white/65">
+                          {doneTasks}/{totalTasks}
+                        </span>
+                      </div>
+                      {sortedDayTasks.length === 0 ? (
+                        <div className="text-[11px] text-white/50">当天未安排任务</div>
+                      ) : (
+                        <ul className="space-y-1">
+                          {sortedDayTasks.map((t) => (
+                            <li
+                              key={t.id}
+                              className="flex items-start gap-2 text-[12px] leading-snug"
+                            >
+                              <span
+                                className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center border text-[9px] font-black"
+                                style={{
+                                  borderColor: t.done ? '#00b35c' : 'rgba(255,255,255,0.4)',
+                                  background: t.done ? '#00b35c' : 'transparent',
+                                  color: '#ffffff',
+                                }}
+                              >
+                                {t.done ? '✓' : ''}
+                              </span>
+                              <span
+                                className={
+                                  t.done ? 'text-white/60 line-through' : 'font-bold text-white/95'
+                                }
+                              >
+                                {t.timeSlot ? `[${t.timeSlot}] ` : ''}
+                                {t.title}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    {/* 2. 当日健身训练 */}
+                    <div className="space-y-1.5 border border-white/20 bg-[#191919] p-2.5">
+                      <div className="flex items-center justify-between text-[11.5px] font-black text-[#ff7373]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Dumbbell size={13} />
+                          当日健身训练
+                        </span>
+                        <span className="font-mono-index text-[10.5px] text-white/65">
+                          {workoutCount} 项 · {workoutMins}min
+                        </span>
+                      </div>
+                      {dayWorkouts.length === 0 ? (
+                        <div className="text-[11px] text-white/50">当天为休息日或未打卡训练</div>
+                      ) : (
+                        <ul className="space-y-1">
+                          {dayWorkouts.map((w) => {
+                            const metrics = [
+                              w.setsDone ? `${w.setsDone}组` : '',
+                              w.weightKg ? w.weightKg : '',
+                              w.repsText ? w.repsText : '',
+                              w.rir ? `RIR ${w.rir}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ');
+                            return (
+                              <li
+                                key={w.id}
+                                className="flex items-center justify-between gap-2 text-[12px]"
+                              >
+                                <span className="truncate font-bold text-white/95">
+                                  {w.done ? '✓ ' : '· '}
+                                  {w.title}
+                                </span>
+                                <span className="font-mono-index shrink-0 text-[10.5px] text-white/65">
+                                  {metrics || `${w.durationMin}min`}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+
+                    {/* 3. 当日饮水与饮食 */}
+                    <div className="space-y-1.5 border border-white/20 bg-[#191919] p-2.5">
+                      <div className="flex items-center justify-between text-[11.5px] font-black text-[#6ea8ff]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Droplets size={13} />
+                          当日饮水与饮食
+                        </span>
+                        <span className="font-mono-index text-[10.5px] text-white/65">
+                          {waterMl}ml · {mealKcal}kcal
+                        </span>
+                      </div>
+                      {dayWater.length === 0 && dayMeals.length === 0 ? (
+                        <div className="text-[11px] text-white/50">当天无饮水与饮食记录</div>
+                      ) : (
+                        <div className="space-y-1.5 text-[11.5px]">
+                          {dayWater.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {dayWater.map((w) => (
+                                <span
+                                  key={w.id}
+                                  className="font-mono-index border border-[#6ea8ff]/50 bg-[#1a56ff]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#a9cbff]"
+                                >
+                                  {w.time} +{w.amount}ml
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {dayMeals.length > 0 && (
+                            <ul className="space-y-0.5">
+                              {dayMeals.map((m) => (
+                                <li
+                                  key={m.id}
+                                  className="flex items-center justify-between gap-2 text-white/85"
+                                >
+                                  <span className="truncate">{m.name}</span>
+                                  <span className="font-mono-index shrink-0 text-[10.5px] text-white/60">
+                                    {m.calories} kcal
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 4. 当日灵光笔记 */}
+                    <div className="space-y-1.5 border border-white/20 bg-[#191919] p-2.5">
+                      <div className="flex items-center justify-between text-[11.5px] font-black text-[#ffe600]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lightbulb size={13} />
+                          当日灵光笔记
+                        </span>
+                        <span className="font-mono-index text-[10.5px] text-white/65">
+                          {dayNotes.length} 条
+                        </span>
+                      </div>
+                      {dayNotes.length === 0 ? (
+                        <div className="text-[11px] text-white/50">当天未写灵光笔记</div>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {dayNotes.map((n) => (
+                            <li
+                              key={n.id}
+                              className="line-clamp-2 border-l-2 border-[#ffe600] pl-2 text-[11.5px] text-white/85"
+                            >
+                              {n.content}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -792,73 +1266,308 @@ export const GrowthPage: React.FC = () => {
               </section>
             </div>
 
-            {/* 右列：最近复盘档案 */}
-            <section className="nb-box h-fit space-y-3 p-4 sm:p-5 lg:col-span-4">
-              <h2 className="font-display text-[19px] font-black">最近复盘档案</h2>
-
-              {recentReviews.length === 0 ? (
-                <div
-                  className="border-2 border-dashed py-8 text-center text-[12.5px] font-semibold"
-                  style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
-                >
-                  还没有历史复盘，保存今天第一份复盘后会展示在这里。
+            {/* 右列：复盘月历（重要日整格亮色）+ 历史复盘/重要日档案 */}
+            <div className="space-y-4 lg:col-span-4">
+              {/* 包豪斯复盘月历 */}
+              <section className="nb-box space-y-3 p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-display text-[17px] font-black">
+                    <Calendar size={16} strokeWidth={2.6} />
+                    {calMonth.year}年{calMonth.month}月
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => shiftCalMonth(-1)}
+                      aria-label="上一月"
+                      className="grid h-7 w-7 cursor-pointer place-items-center border-2 border-[var(--border-ink)] bg-[var(--surface-2)] font-black"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectDate(today)}
+                      className="cursor-pointer border-2 border-[var(--border-ink)] bg-[#ffe600] px-2 py-0.5 font-mono-index text-[10.5px] font-black text-black"
+                    >
+                      今
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shiftCalMonth(1)}
+                      aria-label="下一月"
+                      className="grid h-7 w-7 cursor-pointer place-items-center border-2 border-[var(--border-ink)] bg-[var(--surface-2)] font-black"
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <ul className="space-y-2.5">
-                  {recentReviews.map((rev) => {
-                    const mEmoji = MOODS.find((x) => x.v === rev.mood)?.emoji ?? '🙂';
-                    const active = rev.date === reviewDate;
+
+                <div className="grid grid-cols-7 gap-1 text-center font-mono-index text-[10px] font-black opacity-60">
+                  {['一', '二', '三', '四', '五', '六', '日'].map((w) => (
+                    <span key={w}>{w}</span>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-7 gap-1">
+                  {calendarCells.map((cell, idx) => {
+                    if (!cell) return <span key={`e-${idx}`} />;
+                    const mark = dayMarks[cell.key];
+                    const preset = getDayMarkPreset(mark?.color);
+                    const hasReview = reviewByDate.has(cell.key);
+                    const selected = cell.key === reviewDate;
+                    const isTodayCell = cell.key === today;
+
+                    const cellBg = preset
+                      ? preset.bg
+                      : selected
+                        ? '#ffe600'
+                        : 'var(--surface-2)';
+                    const cellInk = preset
+                      ? preset.ink
+                      : selected
+                        ? '#0a0a0a'
+                        : 'var(--text)';
+
                     return (
-                      <li key={rev.id}>
-                        <button
-                          type="button"
-                          onClick={() => setReviewDate(rev.date)}
-                          className="nb-box-sm w-full cursor-pointer space-y-1.5 p-3 text-left transition-all"
-                          style={{
-                            background: active ? '#ffe600' : 'var(--surface)',
-                            color: active ? '#0a0a0a' : 'var(--text)',
-                          }}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="nb-tag bg-[#0a0a0a] text-[#ffe600]">{rev.date}</span>
-                            <span className="font-mono-index text-[10.5px] font-bold opacity-80">
-                              {mEmoji} · 精力 {rev.energy}/5 · {rev.sleepHours}h
-                            </span>
-                          </div>
-                          {Array.isArray(rev.quickTags) && rev.quickTags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {rev.quickTags.slice(0, 4).map((t) => (
-                                <span
-                                  key={t}
-                                  className="border border-black bg-white px-1.5 py-0.5 text-[10px] font-black text-black"
-                                >
-                                  {t}
-                                </span>
-                              ))}
-                              {rev.quickTags.length > 4 && (
-                                <span className="border border-black bg-[#0a0a0a] px-1.5 py-0.5 font-mono-index text-[10px] font-black text-[#ffe600]">
-                                  +{rev.quickTags.length - 4}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {rev.wins && (
-                            <div className="line-clamp-2 text-[12.5px] font-bold">
-                              成果：{rev.wins}
-                            </div>
-                          )}
-                          {rev.improvement && (
-                            <div className="line-clamp-1 text-[11.5px] opacity-75">
-                              改进：{rev.improvement}
-                            </div>
-                          )}
-                        </button>
-                      </li>
+                      <button
+                        key={cell.key}
+                        type="button"
+                        onClick={() => handleSelectDate(cell.key, true)}
+                        title={
+                          mark
+                            ? `${cell.key} · ${mark.label || preset?.defaultLabel || '重要日'}`
+                            : cell.key
+                        }
+                        className="relative flex h-9 cursor-pointer flex-col items-center justify-center border-2 font-mono-index text-[11.5px] font-black transition-transform active:scale-95"
+                        style={{
+                          background: cellBg,
+                          color: cellInk,
+                          borderColor: selected
+                            ? '#0a0a0a'
+                            : isTodayCell
+                              ? '#ff2e2e'
+                              : preset
+                                ? 'var(--border-ink)'
+                                : 'transparent',
+                          boxShadow: selected ? '2px 2px 0 var(--border-ink)' : 'none',
+                        }}
+                      >
+                        <span className="leading-none">{cell.day}</span>
+                        {hasReview && (
+                          <span
+                            className="mt-0.5 h-1.5 w-1.5 rounded-full"
+                            style={{
+                              background: preset
+                                ? preset.ink
+                                : selected
+                                  ? '#0a0a0a'
+                                  : '#1a56ff',
+                            }}
+                          />
+                        )}
+                      </button>
                     );
                   })}
-                </ul>
-              )}
-            </section>
+                </div>
+
+                {currentMarkPreset && (
+                  <div
+                    className="flex items-center justify-between gap-2 border-2 border-black px-2.5 py-1.5 text-[11.5px] font-black"
+                    style={{ background: currentMarkPreset.bg, color: currentMarkPreset.ink }}
+                  >
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <Bookmark size={12} strokeWidth={2.8} />
+                      {reviewDate} · {currentDayMark?.label || currentMarkPreset.defaultLabel}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMarkPicker(true)}
+                      className="shrink-0 cursor-pointer underline underline-offset-2 opacity-90"
+                    >
+                      修改
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
+                  <span>彩色格 = 重要日 · 蓝点 = 已写复盘</span>
+                  <span>点日期可看当天全部内容</span>
+                </div>
+              </section>
+
+              {/* 最近复盘 / 重要日子档案列表 */}
+              <section className="nb-box h-fit space-y-3 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-[17px] font-black">复盘与重要日</h2>
+                  <div
+                    className="inline-flex border-2 text-[11px] font-black"
+                    style={{ borderColor: 'var(--border-ink)' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setArchiveFilter('all');
+                      }}
+                      className="cursor-pointer border-r-2 px-2 py-0.5"
+                      style={{
+                        borderColor: 'var(--border-ink)',
+                        background: archiveFilter === 'all' ? '#ffe600' : 'var(--surface-2)',
+                        color: archiveFilter === 'all' ? '#0a0a0a' : 'var(--muted)',
+                      }}
+                    >
+                      全部 ({recentReviews.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setArchiveFilter('marked');
+                      }}
+                      className="cursor-pointer px-2 py-0.5"
+                      style={{
+                        background: archiveFilter === 'marked' ? '#ff2e2e' : 'var(--surface-2)',
+                        color: archiveFilter === 'marked' ? '#ffffff' : 'var(--muted)',
+                      }}
+                    >
+                      ★ 重要日 ({markedDatesSorted.length})
+                    </button>
+                  </div>
+                </div>
+
+                {archiveFilter === 'marked' ? (
+                  markedDatesSorted.length === 0 ? (
+                    <div
+                      className="border-2 border-dashed py-8 text-center text-[12px] font-semibold"
+                      style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
+                    >
+                      还没有标注重要日子，点击顶部「标色重要日」给特别的日子涂上专属颜色吧。
+                    </div>
+                  ) : (
+                    <ul className="space-y-2.5">
+                      {markedDatesSorted.map((dk) => {
+                        const mark = dayMarks[dk];
+                        const preset = getDayMarkPreset(mark?.color);
+                        const rev = reviewByDate.get(dk);
+                        const active = dk === reviewDate;
+                        return (
+                          <li key={dk}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectDate(dk, true)}
+                              className="nb-box-sm w-full cursor-pointer space-y-1.5 p-3 text-left transition-all"
+                              style={{
+                                background: active ? '#ffe600' : 'var(--surface)',
+                                color: active ? '#0a0a0a' : 'var(--text)',
+                                borderLeftWidth: '6px',
+                                borderLeftColor: preset?.bg ?? 'var(--border-ink)',
+                              }}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="nb-tag bg-[#0a0a0a] text-[#ffe600]">{dk}</span>
+                                {preset && (
+                                  <span
+                                    className="inline-flex items-center gap-1 border border-black px-1.5 py-0.5 text-[10px] font-black"
+                                    style={{ background: preset.bg, color: preset.ink }}
+                                  >
+                                    <Bookmark size={9} strokeWidth={3} />
+                                    {mark.label || preset.defaultLabel}
+                                  </span>
+                                )}
+                              </div>
+                              {rev?.wins ? (
+                                <div className="line-clamp-2 text-[12px] font-bold">
+                                  {rev.wins}
+                                </div>
+                              ) : (
+                                <div className="text-[11.5px] opacity-70">
+                                  {rev ? '已写当日复盘 · 点此回看完整内容' : '点此查看当天记录或补写复盘'}
+                                </div>
+                              )}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )
+                ) : recentReviews.length === 0 ? (
+                  <div
+                    className="border-2 border-dashed py-8 text-center text-[12.5px] font-semibold"
+                    style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
+                  >
+                    还没有历史复盘，保存今天第一份复盘后会展示在这里。
+                  </div>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {recentReviews.map((rev) => {
+                      const mEmoji = MOODS.find((x) => x.v === rev.mood)?.emoji ?? '🙂';
+                      const active = rev.date === reviewDate;
+                      const mark = dayMarks[rev.date];
+                      const preset = getDayMarkPreset(mark?.color);
+                      return (
+                        <li key={rev.id}>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectDate(rev.date, true)}
+                            className="nb-box-sm w-full cursor-pointer space-y-1.5 p-3 text-left transition-all"
+                            style={{
+                              background: active ? '#ffe600' : 'var(--surface)',
+                              color: active ? '#0a0a0a' : 'var(--text)',
+                              borderLeftWidth: preset ? '6px' : undefined,
+                              borderLeftColor: preset ? preset.bg : undefined,
+                            }}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className="nb-tag bg-[#0a0a0a] text-[#ffe600]">{rev.date}</span>
+                                {preset && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 border border-black px-1.5 py-0.5 text-[9.5px] font-black"
+                                    style={{ background: preset.bg, color: preset.ink }}
+                                  >
+                                    ★ {mark.label || preset.defaultLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono-index text-[10.5px] font-bold opacity-80">
+                                {mEmoji} · 精力 {rev.energy}/5 · {rev.sleepHours}h
+                              </span>
+                            </div>
+                            {Array.isArray(rev.quickTags) && rev.quickTags.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {rev.quickTags.slice(0, 4).map((t) => (
+                                  <span
+                                    key={t}
+                                    className="border border-black bg-white px-1.5 py-0.5 text-[10px] font-black text-black"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                                {rev.quickTags.length > 4 && (
+                                  <span className="border border-black bg-[#0a0a0a] px-1.5 py-0.5 font-mono-index text-[10px] font-black text-[#ffe600]">
+                                    +{rev.quickTags.length - 4}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {rev.wins && (
+                              <div className="line-clamp-2 text-[12.5px] font-bold">
+                                成果：{rev.wins}
+                              </div>
+                            )}
+                            {rev.improvement && (
+                              <div className="line-clamp-1 text-[11.5px] opacity-75">
+                                改进：{rev.improvement}
+                              </div>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </div>
           </div>
         </div>
       )}
