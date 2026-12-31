@@ -28,9 +28,10 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * 桌面小组件共享状态存储与双尺寸渲染引擎：
+ * 桌面小组件共享状态存储与双尺寸动态渲染引擎：
  * - 统一管理今日任务、下一条时段任务、饮水进度、连续连击天数与复盘状态；
- * - 内置高精度 Canvas 双层正弦波浪水位线渲染器（右侧刻度标尺 + 动态相位起伏）；
+ * - 内置 10 帧 8.7FPS 无缝循环全幅双层流动波浪水池渲染器（前浪顺流 + 后浪反相 + 液面呼吸 + 4 颗气泡摇摆上升 + 浪脊流珠）；
+ * - 采用 RGB_565 轻量画布与主卡片纯白底无缝融合圆角，10 帧总量 < 440KB 严守 Binder 安全红线；
  * - 内置跨天自动清零防护与桌面免开 App「+250ml 喝水」待同步队列，回 App 零丢失入账。
  */
 public class WidgetStateStore {
@@ -50,6 +51,18 @@ public class WidgetStateStore {
     private static final String KEY_ACCOUNT_DB = "account_db_name";
     private static final String KEY_PENDING_WATER = "pending_water_logs";
     private static final String KEY_WAVE_PHASE_STEP = "wave_phase_step";
+    private static final String KEY_LAST_DRINK_TS = "last_drink_ts";
+
+    /** 10 帧无缝闭环流动波浪帧 ID */
+    private static final int WAVE_FRAME_COUNT = 10;
+    private static final int[] W4_WAVE_FRAME_IDS = new int[]{
+            R.id.w4_wave_f0, R.id.w4_wave_f1, R.id.w4_wave_f2, R.id.w4_wave_f3, R.id.w4_wave_f4,
+            R.id.w4_wave_f5, R.id.w4_wave_f6, R.id.w4_wave_f7, R.id.w4_wave_f8, R.id.w4_wave_f9
+    };
+    private static final int[] W2_WAVE_FRAME_IDS = new int[]{
+            R.id.w2_wave_f0, R.id.w2_wave_f1, R.id.w2_wave_f2, R.id.w2_wave_f3, R.id.w2_wave_f4,
+            R.id.w2_wave_f5, R.id.w2_wave_f6, R.id.w2_wave_f7, R.id.w2_wave_f8, R.id.w2_wave_f9
+    };
 
     private static final Object LOCK = new Object();
 
@@ -111,7 +124,7 @@ public class WidgetStateStore {
                 phaseStep = (phaseStep + 1) % 24;
             }
 
-            prefs.edit()
+            SharedPreferences.Editor editor = prefs.edit()
                     .putString(KEY_DATE, cleanDate)
                     .putInt(KEY_WATER_ML, Math.max(0, waterMl))
                     .putInt(KEY_WATER_GOAL, safeGoal)
@@ -122,13 +135,16 @@ public class WidgetStateStore {
                     .putInt(KEY_STREAK_DAYS, Math.max(0, streakDays))
                     .putBoolean(KEY_REVIEW_DONE, reviewDone)
                     .putString(KEY_ACCOUNT_DB, accountDbName == null ? "nexus-life-os" : accountDbName)
-                    .putInt(KEY_WAVE_PHASE_STEP, phaseStep)
-                    .apply();
+                    .putInt(KEY_WAVE_PHASE_STEP, phaseStep);
+            if (waterMl > prevWater) {
+                editor.putLong(KEY_LAST_DRINK_TS, System.currentTimeMillis());
+            }
+            editor.apply();
         }
         updateAllWidgets(context);
     }
 
-    /** 桌面免开 App 直接点击「+250ml 喝水」：本地加量 + 推进波浪相位 + 入队 + 微震 + 秒刷双小组件 */
+    /** 桌面免开 App 直接点击「+250ml 喝水」：本地加量 + 激荡浪涌 + 入队 + 微震 + 秒刷双小组件 */
     public static int addWaterFromWidget(Context context, int deltaMl) {
         int nextMl;
         synchronized (LOCK) {
@@ -153,12 +169,14 @@ public class WidgetStateStore {
                 prefs.edit()
                         .putInt(KEY_WATER_ML, nextMl)
                         .putInt(KEY_WAVE_PHASE_STEP, nextPhase)
+                        .putLong(KEY_LAST_DRINK_TS, System.currentTimeMillis())
                         .putString(KEY_PENDING_WATER, arr.toString())
                         .apply();
             } catch (Throwable ignored) {
                 prefs.edit()
                         .putInt(KEY_WATER_ML, nextMl)
                         .putInt(KEY_WAVE_PHASE_STEP, nextPhase)
+                        .putLong(KEY_LAST_DRINK_TS, System.currentTimeMillis())
                         .apply();
             }
         }
@@ -214,7 +232,8 @@ public class WidgetStateStore {
         String nextTitle = prefs.getString(KEY_NEXT_TITLE, "点此安排今日重点任务");
         int streakDays = prefs.getInt(KEY_STREAK_DAYS, 0);
         boolean reviewDone = prefs.getBoolean(KEY_REVIEW_DONE, false);
-        int phaseStep = prefs.getInt(KEY_WAVE_PHASE_STEP, 0);
+        long lastDrinkTs = prefs.getLong(KEY_LAST_DRINK_TS, 0L);
+        boolean surgeMode = (System.currentTimeMillis() - lastDrinkTs) < 6000L;
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_roseonly_4x2);
         views.setTextViewText(R.id.w4_date_text, todayShortDisplay());
@@ -227,9 +246,12 @@ public class WidgetStateStore {
         views.setTextViewText(R.id.w4_water_pct, waterPct + "%");
         views.setTextViewText(R.id.w4_water_goal, "目标 " + waterGoal + "ml");
 
-        // 高清矢量绘制通栏全幅双层电光蓝大波浪水池（圆角与左侧任务卡严丝合缝）
-        Bitmap wave4 = renderFullCardWaveBitmap(420, 360, waterPct, phaseStep * 0.92f, 22f, 5.5f);
-        views.setImageViewBitmap(R.id.w4_water_wave_img, wave4);
+        // 10 帧 8.7FPS 无缝循环动态波浪水池（总流量约 430KB，安全丝滑零闪烁）
+        for (int i = 0; i < WAVE_FRAME_COUNT; i++) {
+            float progress = i / (float) WAVE_FRAME_COUNT;
+            Bitmap frame = renderAnimatedWaveFrame(160, 138, waterPct, progress, surgeMode, 8.5f, 2.4f);
+            views.setImageViewBitmap(W4_WAVE_FRAME_IDS[i], frame);
+        }
 
         if (reviewDone) {
             views.setTextViewText(R.id.w4_review_btn, "✓ 已复盘");
@@ -264,7 +286,8 @@ public class WidgetStateStore {
         int tasksTotal = prefs.getInt(KEY_TASKS_TOTAL, 0);
         int streakDays = prefs.getInt(KEY_STREAK_DAYS, 0);
         boolean reviewDone = prefs.getBoolean(KEY_REVIEW_DONE, false);
-        int phaseStep = prefs.getInt(KEY_WAVE_PHASE_STEP, 0);
+        long lastDrinkTs = prefs.getLong(KEY_LAST_DRINK_TS, 0L);
+        boolean surgeMode = (System.currentTimeMillis() - lastDrinkTs) < 6000L;
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_roseonly_2x2);
         views.setTextViewText(R.id.w2_streak_badge, "🔥" + streakDays + "天");
@@ -272,8 +295,11 @@ public class WidgetStateStore {
         views.setTextViewText(R.id.w2_water_value, waterMl + " ml");
         views.setTextViewText(R.id.w2_water_pct, waterPct + "%");
 
-        Bitmap wave2 = renderFullCardWaveBitmap(360, 168, waterPct, phaseStep * 0.92f, 20f, 5.2f);
-        views.setImageViewBitmap(R.id.w2_water_wave_img, wave2);
+        for (int i = 0; i < WAVE_FRAME_COUNT; i++) {
+            float progress = i / (float) WAVE_FRAME_COUNT;
+            Bitmap frame = renderAnimatedWaveFrame(164, 74, waterPct, progress, surgeMode, 8.0f, 2.3f);
+            views.setImageViewBitmap(W2_WAVE_FRAME_IDS[i], frame);
+        }
 
         if (reviewDone) {
             views.setTextViewText(R.id.w2_review_status, "✓ 已写");
@@ -295,21 +321,27 @@ public class WidgetStateStore {
     }
 
     /**
-     * 用原生 Canvas 实时绘制通栏全幅双层电光蓝大波浪水池（一体式圆角粗黑边，与 App 首页同款）：
-     * - 透明画布 + 圆角裁切，与左侧任务卡 8dp 圆角、2dp 实黑边、#F4F4F0 瑞士米白底严丝合缝；
-     * - 双层反相大起伏正弦波浪横贯卡片最左到最右，配柔和液面渐变、白高光浪脊与正圆水下微泡；
-     * - 每次点击 +250ml 推进波浪相位，呈现自然流动与水位漫升感。
+     * 用原生 Canvas 实时绘制单帧动态波浪水池（RGB_565 轻量编码，10 帧严格 2π 周期无缝循环）：
+     * 1. 外围铺纯白 #FFFFFF 与 widget_bg_card 完美融合，再圆角裁切绘瑞士米白池底，零尖角零双框；
+     * 2. 前浪顺流向右 + 二次自然谐波拍打，后浪反相向左交错涌动，液面微幅呼吸起伏；
+     * 3. 沿波面游走的晶亮折光高光丝线与漂浮流珠；
+     * 4. 4 颗正圆气泡从水底匀速摇摆上升并在接近液面时自然淡出，循环零跳帧；
+     * 5. 刚点击 +250ml 喝水时激活激荡浪涌模式（波幅更澎湃、气泡更明亮）。
      */
-    private static Bitmap renderFullCardWaveBitmap(
+    private static Bitmap renderAnimatedWaveFrame(
             int width,
             int height,
             int percent,
-            float phaseRad,
+            float loopProgress,
+            boolean surgeMode,
             float cornerRadiusPx,
             float borderWidthPx
     ) {
-        Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
         Canvas canvas = new Canvas(bmp);
+
+        // 0. 铺与外层主卡片同色的纯白底，使 RGB_565 保持平滑圆角同时节省 50% 内存
+        canvas.drawColor(0xFFFFFFFF);
 
         float half = borderWidthPx / 2f;
         RectF cardRect = new RectF(half, half, width - half, height - half);
@@ -319,27 +351,34 @@ public class WidgetStateStore {
         canvas.save();
         canvas.clipPath(clipPath);
 
-        // 1. 瑞士米白底（与左侧任务卡片底色完全一致）
+        // 1. 瑞士米白池底（与左侧任务卡完全一致）
         Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         bgPaint.setColor(0xFFF4F4F0);
         canvas.drawRect(0, 0, width, height, bgPaint);
 
-        // 2. 水位高度映射（0% 贴底留优雅低波；50%~60% 舒展起伏在卡片正中；100% 满盈至顶徽章下方）
+        // 2. 严格 2π 闭环周期相位与微幅呼吸起伏
+        double twoPi = Math.PI * 2.0;
+        double frontPhase = -twoPi * loopProgress;
+        double backPhase = twoPi * loopProgress + 1.15;
+        float breathOffset = (float) (Math.sin(twoPi * loopProgress) * height * (surgeMode ? 0.025f : 0.015f));
+
         float clamped = Math.max(0f, Math.min(100f, percent));
-        float waterY = clamped <= 0f
-                ? height * 0.87f
-                : height * (0.83f - (clamped / 100f) * 0.63f);
+        float baseWaterY = clamped <= 0f
+                ? height * 0.85f
+                : height * (0.81f - (clamped / 100f) * 0.61f);
+        float waterY = baseWaterY + breathOffset;
 
-        float ampFront = Math.max(8f, height * 0.068f);
+        float ampScale = surgeMode ? 1.28f : 1.0f;
+        float ampFront = Math.max(4.5f, height * 0.072f * ampScale);
         float ampBack = ampFront * 0.72f;
-        // 1.15 个完整舒展大波横贯整张喝水卡片
-        float freq = (float) (Math.PI * 2.0 * 1.15 / width);
+        float freqFront = (float) (twoPi * 1.0 / width);
+        float freqBack = (float) (twoPi * 1.0 / width);
 
-        // 3. 后层反相清透浅蓝波浪
+        // 3. 后层反相清透浅蓝波浪（向左涌动，营造立体水深视差）
         Path backWave = new Path();
         backWave.moveTo(0, height);
         for (int x = 0; x <= width; x += 2) {
-            float y = waterY + 3f + (float) Math.sin(x * freq + phaseRad + Math.PI * 0.85) * ampBack;
+            float y = waterY + 1.5f + (float) Math.sin(x * freqBack + backPhase) * ampBack;
             backWave.lineTo(x, y);
         }
         backWave.lineTo(width, height);
@@ -347,23 +386,25 @@ public class WidgetStateStore {
 
         Paint backPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         backPaint.setStyle(Paint.Style.FILL);
-        backPaint.setColor(0x301A56FF);
+        backPaint.setColor(0x361A56FF);
         canvas.drawPath(backWave, backPaint);
 
-        // 4. 前层主波浪水体（液面清透浅蓝 -> 水底饱满电光蓝柔和渐变）
+        // 4. 前层主波浪水体（含二次自然谐波拍打 + 纵深渐变水体）
         Path frontFill = new Path();
         Path frontStroke = new Path();
         Path highlightStroke = new Path();
         frontFill.moveTo(0, height);
         for (int x = 0; x <= width; x += 2) {
-            float y = waterY + (float) Math.sin(x * freq + phaseRad) * ampFront;
+            double mainSin = Math.sin(x * freqFront + frontPhase);
+            double harmSin = Math.sin(x * freqFront * 2.0 + frontPhase * 2.0 + 0.7) * 0.16;
+            float y = waterY + (float) (mainSin + harmSin) * ampFront;
             frontFill.lineTo(x, y);
             if (x == 0) {
                 frontStroke.moveTo(x, y);
-                highlightStroke.moveTo(x, y + 4.5f);
+                highlightStroke.moveTo(x, y + 2.5f);
             } else {
                 frontStroke.lineTo(x, y);
-                highlightStroke.lineTo(x, y + 4.5f);
+                highlightStroke.moveTo(x, y + 2.5f);
             }
         }
         frontFill.lineTo(width, height);
@@ -376,44 +417,72 @@ public class WidgetStateStore {
                 Math.max(0f, waterY - ampFront),
                 0f,
                 height,
-                0x451A56FF,
-                0x7D1A56FF,
+                0x4A1A56FF,
+                0x851A56FF,
                 Shader.TileMode.CLAMP
         ));
         canvas.drawPath(frontFill, frontFillPaint);
 
-        // 5. 水下正圆精致微泡（按短边定半径，100% 正圆绝不压扁）
-        if (clamped >= 15f && (height - waterY) > height * 0.24f) {
-            Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            bubblePaint.setStyle(Paint.Style.STROKE);
-            float baseR = Math.max(4f, Math.min(width, height) * 0.022f);
-            bubblePaint.setStrokeWidth(Math.max(2f, baseR * 0.35f));
-            bubblePaint.setColor(0x99FFFFFF);
+        // 5. 4 颗正圆气泡持续从水底缓缓摇摆上升至波面淡出（100% 闭环无缝循环）
+        float waterDepth = height - waterY;
+        if (clamped >= 10f && waterDepth > height * 0.18f) {
+            Paint bubbleStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bubbleStroke.setStyle(Paint.Style.STROKE);
+            Paint bubbleFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bubbleFill.setStyle(Paint.Style.FILL);
 
-            float spanY = height - waterY;
-            canvas.drawCircle(width * 0.20f, waterY + spanY * 0.38f, baseR, bubblePaint);
-            canvas.drawCircle(width * 0.78f, waterY + spanY * 0.30f, baseR * 0.78f, bubblePaint);
-            canvas.drawCircle(width * 0.56f, waterY + spanY * 0.58f, baseR * 0.62f, bubblePaint);
+            float[] bxBase = new float[]{0.18f, 0.42f, 0.68f, 0.84f};
+            float[] bPhaseOff = new float[]{0.05f, 0.35f, 0.62f, 0.84f};
+            float[] bSizeFactor = new float[]{1.0f, 0.74f, 0.88f, 0.62f};
+            float baseR = Math.max(2.2f, Math.min(width, height) * 0.025f);
+
+            for (int b = 0; b < bxBase.length; b++) {
+                float p = (loopProgress + bPhaseOff[b]) % 1.0f;
+                float alphaRatio = p < 0.15f ? (p / 0.15f) : (p > 0.82f ? ((1f - p) / 0.18f) : 1f);
+                int strokeAlpha = Math.max(0, Math.min(255, Math.round(alphaRatio * (surgeMode ? 225 : 190))));
+                int fillAlpha = Math.max(0, Math.min(255, Math.round(alphaRatio * 72)));
+
+                float r = baseR * bSizeFactor[b] * (0.85f + 0.25f * p);
+                float sway = (float) Math.sin(twoPi * p + b * 1.4) * Math.max(2.5f, width * 0.022f);
+                float cx = width * bxBase[b] + sway;
+                float cy = height - 4f - p * Math.max(8f, waterDepth - ampFront - 4f);
+
+                if (cy > waterY + ampFront * 0.4f && cy < height - 2f) {
+                    bubbleFill.setColor((fillAlpha << 24) | 0x00FFFFFF);
+                    canvas.drawCircle(cx, cy, r, bubbleFill);
+                    bubbleStroke.setStrokeWidth(Math.max(1.1f, r * 0.34f));
+                    bubbleStroke.setColor((strokeAlpha << 24) | 0x00FFFFFF);
+                    canvas.drawCircle(cx, cy, r, bubbleStroke);
+                }
+            }
         }
 
-        // 6. 液面微白折射高光 + 鲜明电光蓝主波浪峰线
+        // 6. 液面微白折光高光丝线 + 鲜明电光蓝主波浪峰线 + 沿波峰游走的闪亮光点
         Paint hiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         hiPaint.setStyle(Paint.Style.STROKE);
-        hiPaint.setStrokeWidth(Math.max(2.5f, height * 0.011f));
+        hiPaint.setStrokeWidth(Math.max(1.3f, height * 0.013f));
         hiPaint.setStrokeCap(Paint.Cap.ROUND);
-        hiPaint.setColor(0x88FFFFFF);
+        hiPaint.setColor(0x99FFFFFF);
         canvas.drawPath(highlightStroke, hiPaint);
 
         Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(Math.max(5.5f, height * 0.021f));
+        strokePaint.setStrokeWidth(Math.max(2.6f, height * 0.024f));
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
         strokePaint.setColor(0xFF1A56FF);
         canvas.drawPath(frontStroke, strokePaint);
 
+        float glintX = ((loopProgress + 0.25f) % 1.0f) * width;
+        double glintSin = Math.sin(glintX * freqFront + frontPhase)
+                + Math.sin(glintX * freqFront * 2.0 + frontPhase * 2.0 + 0.7) * 0.16;
+        float glintY = waterY + (float) glintSin * ampFront;
+        Paint glintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        glintPaint.setColor(0xD9FFFFFF);
+        canvas.drawCircle(glintX, glintY, Math.max(1.9f, height * 0.019f), glintPaint);
+
         canvas.restore();
 
-        // 7. 最外层包豪斯实黑圆角粗边框（与左侧任务卡片 2dp 8dp 圆角 100% 一致）
+        // 7. 最外层包豪斯实黑圆角粗边框（与左侧任务卡 100% 对齐）
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(borderWidthPx);

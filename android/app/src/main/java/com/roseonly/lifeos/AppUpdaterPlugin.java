@@ -47,6 +47,8 @@ public class AppUpdaterPlugin extends Plugin {
 
     private static final String DEFAULT_MANIFEST_URL =
             "https://shiye9320-afk.github.io/nexus-life-os/version.json";
+    private static final String FALLBACK_MANIFEST_URL =
+            "https://raw.githubusercontent.com/shiye9320-afk/nexus-life-os/gh-pages/version.json";
     private static final String UPDATE_DIR_NAME = "updates";
     private static final String UPDATE_APK_NAME = "Roseonly-update.apk";
 
@@ -74,7 +76,17 @@ public class AppUpdaterPlugin extends Plugin {
             try {
                 String sep = baseUrl.contains("?") ? "&" : "?";
                 String fetchUrl = baseUrl + sep + "t=" + System.currentTimeMillis();
-                String rawJson = fetchTextFollowingRedirects(fetchUrl, 12000);
+                String rawJson;
+                try {
+                    rawJson = fetchTextFollowingRedirects(fetchUrl, 10000);
+                } catch (Throwable primaryErr) {
+                    if (!FALLBACK_MANIFEST_URL.equals(baseUrl)) {
+                        String fbUrl = FALLBACK_MANIFEST_URL + "?t=" + System.currentTimeMillis();
+                        rawJson = fetchTextFollowingRedirects(fbUrl, 10000);
+                    } else {
+                        throw primaryErr;
+                    }
+                }
                 JSONObject remote = new JSONObject(rawJson);
 
                 long localCode = getLocalVersionCode(context);

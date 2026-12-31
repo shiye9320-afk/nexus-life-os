@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { Download, ShieldCheck, X, Settings, CheckCircle2, Loader2 } from 'lucide-react';
@@ -35,7 +35,17 @@ export const UpdateModal: React.FC = () => {
   });
   const [errMsg, setErrMsg] = useState('');
 
-  // 启动静默检测（仅安卓原生端自动弹窗；网页端由「我的」页手动检查）
+  // 防并发/防打扰状态引用（避免切回前台或下载中重复弹窗）
+  const activeModalRef = useRef(false);
+  const busyCheckRef = useRef(false);
+  const lastSuccessCheckAtRef = useRef(0);
+  const dismissedInSessionRef = useRef<{ code: number; at: number }>({ code: 0, at: 0 });
+
+  useEffect(() => {
+    activeModalRef.current = updateInfo !== null;
+  }, [updateInfo]);
+
+  // 自动静默检测更新：支持冷启动 1.2s 检更、网络波动自动重试、以及每次从后台切回前台自动检更
   useEffect(() => {
     const unsub = subscribeUpdatePrompt((res) => {
       setUpdateInfo(res);
@@ -46,18 +56,90 @@ export const UpdateModal: React.FC = () => {
 
     if (!Capacitor.isNativePlatform()) return unsub;
 
-    const timer = window.setTimeout(() => {
-      checkAppUpdate()
-        .then((res) => {
-          if (res.ok && res.hasUpdate && res.remoteVersionCode > getSkippedVersionCode()) {
-            setUpdateInfo(res);
+    let disposed = false;
+    let retryTimer: number | null = null;
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+
+    const runSilentCheck = async (reason: 'launch' | 'resume' | 'retry') => {
+      if (disposed || busyCheckRef.current || activeModalRef.current) return;
+      const now = Date.now();
+      // 回前台触发时做 15 秒短节流，防止频繁切屏重复请求；失败后不节流
+      if (reason === 'resume' && now - lastSuccessCheckAtRef.current < 15000) {
+        return;
+      }
+
+      busyCheckRef.current = true;
+      try {
+        const res = await checkAppUpdate();
+        if (disposed) return;
+
+        if (!res.ok) {
+          // 冷启动网络尚未就绪时，6 秒后自动补重试 1 次
+          if (reason === 'launch' && retryTimer === null) {
+            retryTimer = window.setTimeout(() => {
+              retryTimer = null;
+              void runSilentCheck('retry');
+            }, 6000);
           }
-        })
-        .catch(() => undefined);
-    }, 2500);
+          return;
+        }
+
+        lastSuccessCheckAtRef.current = Date.now();
+
+        if (!res.hasUpdate) return;
+        if (res.remoteVersionCode <= getSkippedVersionCode()) return;
+
+        // 用户若刚刚手动点了右上角 × 关闭同一版本，10 分钟内不重复打扰；但只要线上又发了更新版本立刻弹！
+        const dismissed = dismissedInSessionRef.current;
+        if (
+          dismissed.code === res.remoteVersionCode &&
+          Date.now() - dismissed.at < 10 * 60 * 1000
+        ) {
+          return;
+        }
+
+        setUpdateInfo(res);
+        setStage('idle');
+        setErrMsg('');
+      } catch {
+        if (reason === 'launch' && retryTimer === null && !disposed) {
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            void runSilentCheck('retry');
+          }, 6000);
+        }
+      } finally {
+        busyCheckRef.current = false;
+      }
+    };
+
+    const launchTimer = window.setTimeout(() => {
+      void runSilentCheck('launch');
+    }, 1200);
+
+    // 监听安卓原生从后台/锁屏切回前台事件，热启动同样自动弹新版本提醒
+    CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        void runSilentCheck('resume');
+      }
+    }).then((h) => {
+      if (disposed) h.remove().catch(() => undefined);
+      else appStateHandle = h;
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runSilentCheck('resume');
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      window.clearTimeout(timer);
+      disposed = true;
+      window.clearTimeout(launchTimer);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      appStateHandle?.remove().catch(() => undefined);
+      document.removeEventListener('visibilitychange', onVisibility);
       unsub();
     };
   }, []);
@@ -95,6 +177,12 @@ export const UpdateModal: React.FC = () => {
 
   const handleClose = () => {
     if (stage === 'downloading') return;
+    if (updateInfo?.remoteVersionCode) {
+      dismissedInSessionRef.current = {
+        code: updateInfo.remoteVersionCode,
+        at: Date.now(),
+      };
+    }
     setUpdateInfo(null);
   };
 

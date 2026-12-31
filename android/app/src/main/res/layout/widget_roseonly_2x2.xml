@@ -125,19 +125,99 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 底行：全幅双层电光蓝波浪喝水卡片（水波铺满整块区域，数字与按钮浮在水面上） -->
+    <!-- 底行：全幅双层电光蓝动态波浪喝水卡片（10 帧 ViewFlipper 持续流动 + 上升气泡） -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="62dp"
         android:layout_marginTop="5dp">
 
-        <ImageView
-            android:id="@+id/w2_water_wave_img"
+        <ViewFlipper
+            android:id="@+id/w2_water_flipper"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="全幅饮水波浪水位池"
-            android:scaleType="fitXY"
-            android:src="@drawable/widget_wave_preview" />
+            android:autoStart="true"
+            android:flipInterval="115">
+
+            <ImageView
+                android:id="@+id/w2_wave_f0"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f3"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f4"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f5"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f6"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f7"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f8"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+
+            <ImageView
+                android:id="@+id/w2_wave_f9"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
+        </ViewFlipper>
 
         <LinearLayout
             android:layout_width="match_parent"
