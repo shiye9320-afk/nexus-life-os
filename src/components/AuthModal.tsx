@@ -13,7 +13,11 @@ import {
   Check,
   Sparkles,
   RefreshCw,
+  Camera,
+  RotateCcw,
 } from 'lucide-react';
+import { AccountAvatar } from './AccountAvatar';
+import { processAvatarFile } from '../lib/avatar';
 import {
   ACCOUNT_ACCENTS,
   changeCurrentPassword,
@@ -68,12 +72,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
   const [regPwd2, setRegPwd2] = useState('');
   const [showRegPwd, setShowRegPwd] = useState(false);
   const [regAccent, setRegAccent] = useState<AccountAccent>('#ffe600');
+  const [regAvatarUrl, setRegAvatarUrl] = useState<string | null>(null);
   const [migrateGuest, setMigrateGuest] = useState(true);
 
   // 账号管理（已登录）
   const [manageSection, setManageSection] = useState<'none' | 'profile' | 'password' | 'delete'>('none');
   const [editNick, setEditNick] = useState('');
   const [editAccent, setEditAccent] = useState<AccountAccent>('#ffe600');
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
+  const regAvatarInputRef = React.useRef<HTMLInputElement>(null);
+  const editAvatarInputRef = React.useRef<HTMLInputElement>(null);
   const [oldPwd, setOldPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
   const [newPwd2, setNewPwd2] = useState('');
@@ -115,7 +123,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
     if (session.user) {
       setEditNick(session.user.nickname);
       setEditAccent(session.user.accentColor);
+      setEditAvatarUrl(session.user.avatarDataUrl ?? null);
+    } else {
+      setEditAvatarUrl(null);
     }
+    // 游客注册转正时预显游客已上传的头像
+    setRegAvatarUrl(session.mode === 'guest' ? session.activeAvatarUrl : null);
 
     scanOrphanAccountDatabases()
       .then((list) => setOrphanDbs(list))
@@ -178,6 +191,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
         password: regPwd,
         nickname: regNick || regUser,
         accentColor: regAccent,
+        avatarDataUrl: regAvatarUrl,
         migrateGuestData: session.mode === 'guest' && migrateGuest && guestCount > 0,
       });
       if (migratedCount > 0) {
@@ -225,6 +239,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
     }
   };
 
+  const handlePickAvatarFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'register' | 'edit',
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await processAvatarFile(file);
+      if (target === 'register') {
+        setRegAvatarUrl(dataUrl);
+      } else {
+        setEditAvatarUrl(dataUrl);
+      }
+      showToast('头像已裁切预览 ✓，点击保存生效');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '头像处理失败', 'err');
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -233,6 +267,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
       await updateCurrentAccountProfile({
         nickname: editNick,
         accentColor: editAccent,
+        avatarDataUrl: editAvatarUrl,
       });
       setAccounts(listLocalAccounts());
       setManageSection('none');
@@ -339,12 +374,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
           style={{ borderColor: 'var(--border-ink)' }}
         >
           <div className="flex items-center gap-2.5">
-            <span
-              className="flex h-7 w-7 items-center justify-center border-2 border-white font-mono-index text-[13px] font-black"
-              style={{ background: activeBadge.bg, color: activeBadge.ink }}
-            >
-              {activeBadge.initial}
-            </span>
+            <AccountAvatar
+              account={session.user}
+              avatarUrl={session.activeAvatarUrl}
+              fallbackBg={activeBadge.bg}
+              fallbackInk={activeBadge.ink}
+              sizePx={30}
+              borderClassName="border-2 border-white"
+            />
             <div>
               <div className="text-[14px] font-black leading-none">
                 {isUser ? `${session.user?.nickname}` : '游客体验模式'}
@@ -428,7 +465,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {accounts.map((acc) => {
-                      const b = getAccountBadgeMeta(acc);
                       const isCurrent = session.userId === acc.id;
                       const selected = loginUser.toLowerCase() === acc.username.toLowerCase();
                       return (
@@ -444,12 +480,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
                             boxShadow: selected ? '2px 2px 0 var(--border-ink)' : 'none',
                           }}
                         >
-                          <span
-                            className="inline-flex h-5 w-5 items-center justify-center border border-black font-mono-index text-[10px] font-black"
-                            style={{ background: b.bg, color: b.ink }}
-                          >
-                            {b.initial}
-                          </span>
+                          <AccountAvatar
+                            account={acc}
+                            sizePx={22}
+                            borderClassName="border border-black"
+                          />
                           <span>{acc.nickname}</span>
                           {acc.nickname !== acc.username && (
                             <span className="font-mono-index text-[10px] opacity-65">
@@ -695,47 +730,95 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
           {/* ================= 视图 2：注册独立账号（支持游客一键转正） ================= */}
           {tab === 'register' && (
             <form onSubmit={handleRegister} className="space-y-3">
-              {/* 头像色挑选 + 预览 */}
+              {/* 头像上传与个性色块挑选 */}
               <div
-                className="flex items-center justify-between gap-3 border-2 p-2.5"
+                className="space-y-2.5 border-2 p-2.5"
                 style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
               >
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="flex h-10 w-10 items-center justify-center border-[2.5px] border-black font-mono-index text-[18px] font-black"
-                    style={{ background: regAccent, color: regAccentInk }}
-                  >
-                    {regPreviewInitial}
-                  </span>
-                  <div className="text-[12px]">
-                    <div className="font-black">个性头像色块</div>
-                    <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                      选一个专属包豪斯标识色
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => regAvatarInputRef.current?.click()}
+                      className="relative cursor-pointer"
+                      title="点击上传自定义头像"
+                    >
+                      <AccountAvatar
+                        account={null}
+                        avatarUrl={regAvatarUrl}
+                        fallbackInitial={regPreviewInitial}
+                        fallbackBg={regAccent}
+                        fallbackInk={regAccentInk}
+                        sizePx={44}
+                        borderClassName="border-[2.5px] border-black"
+                      />
+                      <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center border border-black bg-[#ffe600] text-black">
+                        <Camera size={10} strokeWidth={2.8} />
+                      </span>
+                    </button>
+                    <div className="text-[12px]">
+                      <div className="font-black">自定义头像 / 色块</div>
+                      <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+                        点左侧方块可从相册选图
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {ACCOUNT_ACCENTS.map((item) => {
-                    const active = regAccent === item.color;
-                    return (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => regAvatarInputRef.current?.click()}
+                      className="nb-btn bg-white px-2 py-1 text-[11px] text-black"
+                    >
+                      <Camera size={11} />
+                      传头像
+                    </button>
+                    {regAvatarUrl && (
                       <button
-                        key={item.color}
                         type="button"
-                        onClick={() => setRegAccent(item.color)}
-                        title={item.label}
-                        className="flex h-7 w-7 cursor-pointer items-center justify-center border-2 transition-transform"
-                        style={{
-                          background: item.color,
-                          color: item.ink,
-                          borderColor: active ? 'var(--border-ink)' : 'rgba(0,0,0,0.3)',
-                          transform: active ? 'scale(1.12)' : 'none',
-                          boxShadow: active ? '2px 2px 0 var(--border-ink)' : 'none',
-                        }}
+                        onClick={() => setRegAvatarUrl(null)}
+                        className="nb-btn px-1.5 py-1 text-[11px]"
+                        style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                        title="清除照片恢复字母色块"
                       >
-                        {active && <Check size={13} strokeWidth={3.2} />}
+                        <RotateCcw size={11} />
                       </button>
-                    );
-                  })}
+                    )}
+                  </div>
+                  <input
+                    ref={regAvatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handlePickAvatarFile(e, 'register')}
+                    className="hidden"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                    默认包豪斯色块
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {ACCOUNT_ACCENTS.map((item) => {
+                      const active = regAccent === item.color;
+                      return (
+                        <button
+                          key={item.color}
+                          type="button"
+                          onClick={() => setRegAccent(item.color)}
+                          title={item.label}
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center border-2 transition-transform"
+                          style={{
+                            background: item.color,
+                            color: item.ink,
+                            borderColor: active ? 'var(--border-ink)' : 'rgba(0,0,0,0.3)',
+                            transform: active ? 'scale(1.12)' : 'none',
+                            boxShadow: active ? '2px 2px 0 var(--border-ink)' : 'none',
+                          }}
+                        >
+                          {active && <Check size={12} strokeWidth={3.2} />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -882,7 +965,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
                 >
                   <span className="flex items-center gap-2">
                     <UserRound size={14} />
-                    修改昵称与头像色
+                    修改昵称与上传头像
                   </span>
                   <span className="font-mono-index text-[11px] opacity-65">
                     {manageSection === 'profile' ? '收起' : '展开'}
@@ -895,6 +978,51 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
                     className="space-y-2.5 border-2 p-3"
                     style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
                   >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <AccountAvatar
+                          account={session.user}
+                          avatarUrl={editAvatarUrl}
+                          fallbackBg={editAccent}
+                          fallbackInk={
+                            ACCOUNT_ACCENTS.find((a) => a.color === editAccent)?.ink ?? '#0a0a0a'
+                          }
+                          sizePx={46}
+                          borderClassName="border-[2.5px] border-black"
+                        />
+                        <div className="text-[11.5px] font-bold" style={{ color: 'var(--muted)' }}>
+                          自动 1:1 居中裁切
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => editAvatarInputRef.current?.click()}
+                          className="nb-btn bg-[#1a56ff] px-2.5 py-1.5 text-[11.5px] text-white"
+                        >
+                          <Camera size={12} />
+                          上传照片
+                        </button>
+                        {editAvatarUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setEditAvatarUrl(null)}
+                            className="nb-btn px-2 py-1.5 text-[11.5px]"
+                            style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                            title="清除照片恢复字母色块"
+                          >
+                            恢复色块
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={editAvatarInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handlePickAvatarFile(e, 'edit')}
+                        className="hidden"
+                      />
+                    </div>
                     <input
                       type="text"
                       value={editNick}

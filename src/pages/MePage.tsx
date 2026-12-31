@@ -27,7 +27,10 @@ import {
   LayoutGrid,
   Settings,
   ArrowUpCircle,
+  Camera,
 } from 'lucide-react';
+import { AccountAvatar } from '../components/AccountAvatar';
+import { processAvatarFile } from '../lib/avatar';
 import {
   APP_WEB_VERSION,
   checkAppUpdate,
@@ -70,6 +73,7 @@ import {
   openAuthModal,
   subscribeAuthSession,
   updateCurrentAccountProfile,
+  updateCurrentSessionAvatar,
   type AuthSession,
 } from '../lib/auth';
 import { testAiConnection } from '../lib/ai';
@@ -156,6 +160,7 @@ export const MePage: React.FC = () => {
   const [appVersionLabel, setAppVersionLabel] = useState(APP_WEB_VERSION);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeAuthSession((next) => setAuthSession(next)), []);
   useEffect(() => {
@@ -503,6 +508,19 @@ export const MePage: React.FC = () => {
     }
   };
 
+  const handleQuickAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await processAvatarFile(file);
+      await updateCurrentSessionAvatar(dataUrl);
+      showToast('头像已更新 ✓');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '头像上传失败', 'err');
+    }
+  };
+
   const handleCheckUpdateNow = async () => {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
@@ -549,19 +567,36 @@ export const MePage: React.FC = () => {
 
   return (
     <div className="fade-up space-y-4">
-      {/* 1. 极简账号身份栏（合并页面抬头与登录入口，一行干净利落） */}
+      {/* 1. 极简账号身份栏（合并页面抬头与登录入口，点头像可直接从相册上传更换） */}
       <section className="nb-box flex items-center justify-between gap-3 px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-3">
-          <span
-            className="flex h-11 w-11 shrink-0 items-center justify-center border-[2.5px] border-black font-mono-index text-[18px] font-black"
-            style={{
-              background: isLoggedIn ? accountBadge.bg : '#0a0a0a',
-              color: isLoggedIn ? accountBadge.ink : '#ffe600',
-              boxShadow: '2.5px 2.5px 0 var(--border-ink)',
-            }}
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            aria-label="点击上传或更换头像"
+            title="点击从相册上传头像"
+            className="group relative shrink-0 cursor-pointer transition-transform active:scale-95"
           >
-            {accountBadge.initial}
-          </span>
+            <AccountAvatar
+              account={authSession.user}
+              avatarUrl={authSession.activeAvatarUrl}
+              fallbackBg={isLoggedIn ? accountBadge.bg : '#0a0a0a'}
+              fallbackInk={isLoggedIn ? accountBadge.ink : '#ffe600'}
+              sizePx={46}
+              borderClassName="border-[2.5px] border-black"
+              style={{ boxShadow: '2.5px 2.5px 0 var(--border-ink)' }}
+            />
+            <span className="absolute -bottom-1 -right-1 flex h-[19px] w-[19px] items-center justify-center border-[1.5px] border-black bg-[#ffe600] text-black">
+              <Camera size={10} strokeWidth={2.8} />
+            </span>
+          </button>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleQuickAvatarUpload}
+            className="hidden"
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[17px] font-black leading-tight">
@@ -574,10 +609,24 @@ export const MePage: React.FC = () => {
                 </span>
               )}
             </div>
-            <div className="mt-0.5 truncate text-[11.5px] font-bold" style={{ color: 'var(--muted)' }}>
-              {isLoggedIn && authSession.user
-                ? `@${authSession.user.username}`
-                : '本机沙盒 · 登录可转正'}
+            <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] font-bold" style={{ color: 'var(--muted)' }}>
+              <span className="truncate">
+                {isLoggedIn && authSession.user
+                  ? `@${authSession.user.username}`
+                  : '本机沙盒 · 登录可转正'}
+              </span>
+              {authSession.activeAvatarUrl && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateCurrentSessionAvatar(null);
+                    showToast('已恢复默认色块头像', 'info');
+                  }}
+                  className="shrink-0 cursor-pointer underline underline-offset-2 opacity-75 hover:opacity-100"
+                >
+                  恢复色块
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -27,9 +27,11 @@ import {
   formatRestClock,
   getRestAlertStatus,
   getRestTimerSnapshot,
+  openRestAlarmChannelSettings,
   openRestExactAlarmSettings,
   openRestNotificationSettings,
   pauseRestTimer,
+  requestIgnoreBatteryOptimizations,
   resetRestTimer,
   resumeRestTimer,
   startRestTimer,
@@ -160,7 +162,9 @@ export const DisciplinePage: React.FC = () => {
   const [alertStatus, setAlertStatus] = useState<RestAlertStatus>({
     isNative: false,
     notificationsEnabled: false,
+    doneChannelDegraded: false,
     exactAlarmAllowed: false,
+    ignoringBatteryOptimizations: true,
   });
 
   useEffect(() => subscribeRestTimer((snap) => setRestSnap(snap)), []);
@@ -173,8 +177,19 @@ export const DisciplinePage: React.FC = () => {
     };
     refreshStatus();
     document.addEventListener('visibilitychange', refreshStatus);
-    return () => document.removeEventListener('visibilitychange', refreshStatus);
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshStatus);
+      window.removeEventListener('focus', refreshStatus);
+    };
   }, []);
+
+  const hasNativeBgGap =
+    alertStatus.isNative &&
+    (!alertStatus.notificationsEnabled ||
+      !alertStatus.ignoringBatteryOptimizations ||
+      alertStatus.doneChannelDegraded ||
+      !alertStatus.exactAlarmAllowed);
 
   const handleEnableBgAlert = async () => {
     const current = await getRestAlertStatus();
@@ -186,12 +201,31 @@ export const DisciplinePage: React.FC = () => {
         const after = await getRestAlertStatus();
         setAlertStatus(after);
         if (perm === 'granted' && after.notificationsEnabled) {
-          showToast('状态栏实时倒数 + 锁屏响铃已开启 ✓');
+          showToast('通知权限已开启 ✓');
+          if (!after.ignoringBatteryOptimizations) {
+            await requestIgnoreBatteryOptimizations();
+          }
           return;
         }
-        // 已被系统拒绝过：直接跳转本 App 通知权限设置页（vivo/小米一步勾选锁屏与悬浮通知）
         showToast('正在打开系统通知设置，请开启「允许通知」「锁屏通知」「悬浮通知」', 'info');
         await openRestNotificationSettings();
+        return;
+      }
+
+      if (!current.ignoringBatteryOptimizations) {
+        showToast('请在弹窗中点「允许」，防止锁屏或切后台时被手机省电冻结', 'info');
+        await requestIgnoreBatteryOptimizations();
+        window.setTimeout(() => {
+          getRestAlertStatus()
+            .then((s) => setAlertStatus(s))
+            .catch(() => undefined);
+        }, 1200);
+        return;
+      }
+
+      if (current.doneChannelDegraded) {
+        showToast('正在打开倒计时响铃渠道，请开启「悬浮通知 / 锁屏显示 / 铃声」', 'info');
+        await openRestAlarmChannelSettings();
         return;
       }
 
@@ -201,9 +235,9 @@ export const DisciplinePage: React.FC = () => {
         return;
       }
 
-      // 均已开启：再点一次直接打开系统通知详情，方便调整横幅与锁屏样式
-      showToast('已就绪 ✓ 如需确认悬浮/锁屏通知开关，已为你打开系统设置', 'info');
-      await openRestNotificationSettings();
+      // 均已就绪：直达高优倒计时响铃渠道，方便检查悬浮横幅样式
+      showToast('后台保活与闹钟权限已就绪 ✓ 已为你打开响铃渠道详情', 'info');
+      await openRestAlarmChannelSettings();
       return;
     }
 
@@ -217,6 +251,11 @@ export const DisciplinePage: React.FC = () => {
     } else {
       showToast('纯网页关闭后无法后台唤醒，请安装 Roseonly💐 安卓 APK 体验状态栏实时倒数', 'info');
     }
+  };
+
+  const handleRunBgSelfTest = async () => {
+    await startRestTimer(10, '10s 后台响铃测试');
+    showToast('已开始 10 秒测试！请立刻回桌面或锁屏，验证到点响铃弹窗', 'info');
   };
 
   // 拉取全部历史运动记录（用于今日打卡状态 + 自动显示各动作上次重量/次数/RIR 助力渐进超负荷）
@@ -1012,42 +1051,78 @@ export const DisciplinePage: React.FC = () => {
               </div>
             </section>
 
-            {/* 内置专业组间休息倒计时（跨页持续计时 + 安卓后台/锁屏原生通知提醒） */}
+            {/* 内置专业组间休息倒计时（跨页持续计时 + 安卓后台/锁屏四重必响架构） */}
             <section className="nb-box flex flex-col justify-between p-4 sm:p-5 lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[13px] font-black">
                   <Timer size={15} strokeWidth={2.6} />
                   组间休息倒计时
                 </span>
+                <div className="flex items-center gap-1.5">
+                  {alertStatus.isNative && (
+                    <button
+                      type="button"
+                      onClick={handleRunBgSelfTest}
+                      className="inline-flex cursor-pointer items-center border-2 border-[var(--border-ink)] bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-black transition-colors hover:bg-[#ffe600] hover:text-black"
+                      title="启动 10 秒倒计时，切回桌面或锁屏实测到点响铃"
+                    >
+                      10s自测
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleEnableBgAlert}
+                    className="inline-flex cursor-pointer items-center gap-1 border-2 border-[var(--border-ink)] px-2 py-0.5 text-[10.5px] font-black transition-colors"
+                    style={{
+                      background: hasNativeBgGap
+                        ? '#ff2e2e'
+                        : alertStatus.isNative
+                          ? '#ffe600'
+                          : 'var(--surface-2)',
+                      color: hasNativeBgGap
+                        ? '#ffffff'
+                        : alertStatus.isNative
+                          ? '#0a0a0a'
+                          : 'var(--text)',
+                    }}
+                    title="点击检查或一键放行后台运行、悬浮横幅与真闹钟权限"
+                  >
+                    <Bell size={11} strokeWidth={2.6} />
+                    {alertStatus.isNative
+                      ? !alertStatus.notificationsEnabled
+                        ? '开启通知'
+                        : !alertStatus.ignoringBatteryOptimizations
+                          ? '允许后台'
+                          : alertStatus.doneChannelDegraded
+                            ? '开悬浮响铃'
+                            : !alertStatus.exactAlarmAllowed
+                              ? '开启真闹钟'
+                              : '后台必响 ✓'
+                      : '后台提醒'}
+                  </button>
+                </div>
+              </div>
+
+              {hasNativeBgGap && (
                 <button
                   type="button"
                   onClick={handleEnableBgAlert}
-                  className="inline-flex cursor-pointer items-center gap-1 border-2 border-[var(--border-ink)] px-2 py-0.5 text-[10.5px] font-black transition-colors"
-                  style={{
-                    background:
-                      alertStatus.isNative && !alertStatus.notificationsEnabled
-                        ? '#ff2e2e'
-                        : alertStatus.isNative && alertStatus.notificationsEnabled
-                          ? '#ffe600'
-                          : 'var(--surface-2)',
-                    color: alertStatus.isNative
-                      ? !alertStatus.notificationsEnabled
-                        ? '#ffffff'
-                        : '#0a0a0a'
-                      : 'var(--text)',
-                  }}
-                  title="点击检查或一键打开手机通知与悬浮提醒设置"
+                  className="mt-2.5 flex w-full cursor-pointer items-center justify-between gap-2 border-2 border-black bg-[#ffe600] px-2.5 py-1.5 text-left text-[11px] font-black text-black"
                 >
-                  <Bell size={11} strokeWidth={2.6} />
-                  {alertStatus.isNative
-                    ? !alertStatus.notificationsEnabled
-                      ? '开启通知'
-                      : !alertStatus.exactAlarmAllowed
-                        ? '开启真闹钟'
-                        : '通知设置 ✓'
-                    : '后台提醒'}
+                  <span className="truncate">
+                    {!alertStatus.notificationsEnabled
+                      ? '⚠️ 未开通知权限，切后台无法弹提醒'
+                      : !alertStatus.ignoringBatteryOptimizations
+                        ? '⚠️ 手机正在省电冻结后台，点此一键允许后台运行'
+                        : alertStatus.doneChannelDegraded
+                          ? '⚠️ 响铃通知被系统折叠静音，点此打开悬浮与声音'
+                          : '⚠️ 未授精确闹钟权限，锁屏可能延迟提醒'}
+                  </span>
+                  <span className="shrink-0 bg-black px-1.5 py-0.5 text-[10px] text-[#ffe600]">
+                    一键修复
+                  </span>
                 </button>
-              </div>
+              )}
 
               <div className="my-3 flex items-center justify-between gap-3 border-2 border-[var(--border-ink)] bg-[#0a0a0a] px-3.5 py-2.5 text-white">
                 <div className="min-w-0">

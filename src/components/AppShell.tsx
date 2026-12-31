@@ -14,6 +14,7 @@ import { applyTheme, getSavedThemePreference, resolveTheme, subscribeTheme } fro
 import type { ResolvedTheme, ThemePreference } from '../types/models';
 import { showToast } from '../lib/toast';
 import { CommandSheet } from './CommandSheet';
+import { AccountAvatar } from './AccountAvatar';
 import { NavColorIcon, type NavIconId } from './NavColorIcon';
 import {
   formatRestClock,
@@ -163,12 +164,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             boxShadow: '3px 3px 0 var(--border-ink)',
           }}
         >
-          <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-black font-mono-index text-[13px] font-black"
-            style={{ background: accountBadge.bg, color: accountBadge.ink }}
-          >
-            {accountBadge.initial}
-          </span>
+          <AccountAvatar
+            account={authSession.user}
+            avatarUrl={authSession.activeAvatarUrl}
+            sizePx={32}
+            borderClassName="border-2 border-black"
+          />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-black leading-tight">
               {isLoggedIn ? authSession.user?.nickname : '游客模式'}
@@ -285,15 +286,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               color: isLoggedIn ? 'var(--text)' : '#ffffff',
             }}
           >
-            <span
-              className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center border border-black font-mono-index text-[10px] font-black"
-              style={{
-                background: isLoggedIn ? accountBadge.bg : '#ffe600',
-                color: isLoggedIn ? accountBadge.ink : '#0a0a0a',
-              }}
-            >
-              {accountBadge.initial}
-            </span>
+            <AccountAvatar
+              account={authSession.user}
+              avatarUrl={authSession.activeAvatarUrl}
+              fallbackBg={isLoggedIn ? accountBadge.bg : '#ffe600'}
+              fallbackInk={isLoggedIn ? accountBadge.ink : '#0a0a0a'}
+              sizePx={20}
+              borderClassName="border border-black"
+            />
             <span className="truncate font-black">
               {isLoggedIn ? authSession.user?.nickname : '登录'}
             </span>

@@ -13,6 +13,7 @@ import {
 import type { UserTargets } from '../types/models';
 
 const ACCOUNTS_REGISTRY_KEY = 'roseonly-auth-accounts-v1';
+const GUEST_AVATAR_KEY = 'roseonly-guest-avatar-v1';
 
 export type AccountAccent = '#ffe600' | '#1a56ff' | '#ff2e2e' | '#00b35c' | '#0a0a0a';
 
@@ -31,6 +32,8 @@ export interface LocalUserAccount {
   /** 展示昵称 */
   nickname: string;
   accentColor: AccountAccent;
+  /** 用户自定义上传的轻量压缩头像（256x256 DataURL） */
+  avatarDataUrl?: string;
   passwordSalt: string;
   passwordHash: string;
   /** 该账号物理隔离的 IndexedDB 库名 */
@@ -45,6 +48,8 @@ export interface AuthSession {
   mode: 'guest' | 'user';
   userId: string | null;
   user: PublicAccountInfo | null;
+  /** 当前生效的自定义头像（正式账号读账号头像，游客读游客本地头像） */
+  activeAvatarUrl: string | null;
   dbName: string;
   /** 每次身份切换或清沙盒自增，供 App 根节点重建整个页面子树实现零串数据 */
   sessionRevision: number;
@@ -169,10 +174,32 @@ function toPublicInfo(acc: LocalUserAccount): PublicAccountInfo {
     username: acc.username,
     nickname: acc.nickname,
     accentColor: acc.accentColor,
+    avatarDataUrl: acc.avatarDataUrl,
     dbName: acc.dbName,
     createdAt: acc.createdAt,
     lastLoginAt: acc.lastLoginAt,
   };
+}
+
+function readGuestAvatar(): string | null {
+  try {
+    const val = localStorage.getItem(GUEST_AVATAR_KEY);
+    return val && val.startsWith('data:image/') ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeGuestAvatar(dataUrl: string | null): void {
+  try {
+    if (dataUrl && dataUrl.startsWith('data:image/')) {
+      localStorage.setItem(GUEST_AVATAR_KEY, dataUrl);
+    } else {
+      localStorage.removeItem(GUEST_AVATAR_KEY);
+    }
+  } catch {
+    throw new Error('本地存储空间不足，无法保存头像');
+  }
 }
 
 function readAccountsRaw(): LocalUserAccount[] {
@@ -187,7 +214,11 @@ function readAccountsRaw(): LocalUserAccount[] {
 }
 
 function writeAccountsRaw(list: LocalUserAccount[]): void {
-  localStorage.setItem(ACCOUNTS_REGISTRY_KEY, JSON.stringify(list));
+  try {
+    localStorage.setItem(ACCOUNTS_REGISTRY_KEY, JSON.stringify(list));
+  } catch {
+    throw new Error('本机存储空间不足，无法保存账号资料');
+  }
 }
 
 function persistSessionMeta(mode: 'guest' | 'user', userId: string | null, dbName: string): void {
@@ -210,6 +241,7 @@ function loadInitialSession(): AuthSession {
             mode: 'user',
             userId: found.id,
             user: toPublicInfo(found),
+            activeAvatarUrl: found.avatarDataUrl ?? null,
             dbName: found.dbName,
             sessionRevision: 1,
           };
@@ -223,6 +255,7 @@ function loadInitialSession(): AuthSession {
     mode: 'guest',
     userId: null,
     user: null,
+    activeAvatarUrl: readGuestAvatar(),
     dbName: GUEST_DB_NAME,
     sessionRevision: 1,
   };
@@ -294,6 +327,8 @@ export interface RegisterParams {
   password: string;
   nickname?: string;
   accentColor?: AccountAccent;
+  /** 可选自定义头像 DataURL（不传且开启游客转正时自动继承游客头像） */
+  avatarDataUrl?: string | null;
   /** 若当前处于游客模式，是否把游客沙盒里的现有全部记录无缝迁入新账号并净化游客库 */
   migrateGuestData?: boolean;
 }
@@ -325,12 +360,19 @@ export async function registerAccount(params: RegisterParams): Promise<{
   const nowIso = new Date().toISOString();
   const nickname = (params.nickname?.trim() || username).slice(0, 18);
   const accentColor: AccountAccent = params.accentColor ?? '#ffe600';
+  const inheritedAvatar =
+    params.avatarDataUrl !== undefined
+      ? params.avatarDataUrl || undefined
+      : params.migrateGuestData && currentSession.mode === 'guest'
+        ? readGuestAvatar() || undefined
+        : undefined;
 
   let migratedCount = 0;
   if (params.migrateGuestData && currentSession.mode === 'guest') {
     migratedCount = await cloneDatabaseData(GUEST_DB_NAME, dbName);
     // 游客数据已完整转正进个人专属库，立刻净化游客沙盒避免后续他人试用看到个人隐私
     await resetDatabaseByName(GUEST_DB_NAME);
+    writeGuestAvatar(null);
   }
 
   const newAccount: LocalUserAccount = {
@@ -338,6 +380,7 @@ export async function registerAccount(params: RegisterParams): Promise<{
     username,
     nickname,
     accentColor,
+    avatarDataUrl: inheritedAvatar,
     passwordSalt: salt,
     passwordHash,
     dbName,
@@ -357,6 +400,7 @@ export async function registerAccount(params: RegisterParams): Promise<{
     mode: 'user',
     userId: newAccount.id,
     user: toPublicInfo(newAccount),
+    activeAvatarUrl: newAccount.avatarDataUrl ?? null,
     dbName: newAccount.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
@@ -413,6 +457,7 @@ export async function loginAccount(usernameRaw: string, password: string): Promi
     mode: 'user',
     userId: updated.id,
     user: toPublicInfo(updated),
+    activeAvatarUrl: updated.avatarDataUrl ?? null,
     dbName: updated.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
@@ -451,6 +496,7 @@ export async function resetLocalAccountPassword(
     mode: 'user',
     userId: updated.id,
     user: toPublicInfo(updated),
+    activeAvatarUrl: updated.avatarDataUrl ?? null,
     dbName: updated.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
@@ -530,6 +576,7 @@ export async function reclaimOrphanAccountDatabase(params: {
     mode: 'user',
     userId: recovered.id,
     user: toPublicInfo(recovered),
+    activeAvatarUrl: recovered.avatarDataUrl ?? null,
     dbName: recovered.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
@@ -545,6 +592,7 @@ export async function switchToGuestMode(): Promise<AuthSession> {
     mode: 'guest',
     userId: null,
     user: null,
+    activeAvatarUrl: readGuestAvatar(),
     dbName: GUEST_DB_NAME,
     sessionRevision: currentSession.sessionRevision,
   };
@@ -554,17 +602,23 @@ export async function switchToGuestMode(): Promise<AuthSession> {
 /** 仅清空游客沙盒体验数据（不影响任何正式账号数据） */
 export async function clearGuestSandbox(): Promise<AuthSession> {
   await resetDatabaseByName(GUEST_DB_NAME);
+  writeGuestAvatar(null);
   if (currentSession.mode === 'guest') {
     await switchActiveDatabase(GUEST_DB_NAME);
+    currentSession = {
+      ...currentSession,
+      activeAvatarUrl: null,
+    };
     return emitSession(true);
   }
   return currentSession;
 }
 
-/** 更新当前已登录账号的昵称或包豪斯头像色 */
+/** 更新当前已登录账号的昵称、包豪斯头像色或自定义上传头像 */
 export async function updateCurrentAccountProfile(patch: {
   nickname?: string;
   accentColor?: AccountAccent;
+  avatarDataUrl?: string | null;
 }): Promise<AuthSession> {
   if (currentSession.mode !== 'user' || !currentSession.userId) {
     return currentSession;
@@ -577,11 +631,16 @@ export async function updateCurrentAccountProfile(patch: {
     ? patch.nickname.trim().slice(0, 18)
     : accounts[idx].nickname;
   const nextAccent = patch.accentColor ?? accounts[idx].accentColor;
+  const nextAvatar =
+    patch.avatarDataUrl !== undefined
+      ? patch.avatarDataUrl || undefined
+      : accounts[idx].avatarDataUrl;
 
   const updated: LocalUserAccount = {
     ...accounts[idx],
     nickname: nextNick,
     accentColor: nextAccent,
+    avatarDataUrl: nextAvatar,
   };
   accounts[idx] = updated;
   writeAccountsRaw(accounts);
@@ -595,8 +654,22 @@ export async function updateCurrentAccountProfile(patch: {
   currentSession = {
     ...currentSession,
     user: toPublicInfo(updated),
+    activeAvatarUrl: updated.avatarDataUrl ?? null,
   };
-  // 仅更新头部昵称/颜色展示，不需要强制重建整页子树
+  // 仅更新头部昵称/头像展示，不需要强制重建整页子树
+  return emitSession(false);
+}
+
+/** 一键更换当前身份（正式账号或游客）的自定义头像（传 null 恢复默认首字色块） */
+export async function updateCurrentSessionAvatar(avatarDataUrl: string | null): Promise<AuthSession> {
+  if (currentSession.mode === 'user' && currentSession.userId) {
+    return updateCurrentAccountProfile({ avatarDataUrl });
+  }
+  writeGuestAvatar(avatarDataUrl);
+  currentSession = {
+    ...currentSession,
+    activeAvatarUrl: avatarDataUrl || null,
+  };
   return emitSession(false);
 }
 
@@ -654,6 +727,7 @@ export async function deleteCurrentAccount(password: string): Promise<AuthSessio
     mode: 'guest',
     userId: null,
     user: null,
+    activeAvatarUrl: readGuestAvatar(),
     dbName: GUEST_DB_NAME,
     sessionRevision: currentSession.sessionRevision,
   };

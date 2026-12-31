@@ -6,9 +6,13 @@ const STORAGE_KEY = 'roseonly-rest-timer-v1';
 
 interface NativeRestTimerStartResult {
   alarmScheduled: boolean;
+  alarmMode?: string;
   foregroundRunning: boolean;
+  serviceError?: string;
   notificationsEnabled: boolean;
+  doneChannelDegraded?: boolean;
   exactAlarmAllowed: boolean;
+  ignoringBatteryOptimizations?: boolean;
 }
 
 interface NativeRestTimerStateResult {
@@ -19,7 +23,9 @@ interface NativeRestTimerStateResult {
   firedEndAt: number;
   pendingRoute: string;
   notificationsEnabled: boolean;
+  doneChannelDegraded?: boolean;
   exactAlarmAllowed: boolean;
+  ignoringBatteryOptimizations?: boolean;
 }
 
 interface NativeRestTimerPlugin {
@@ -27,8 +33,15 @@ interface NativeRestTimerPlugin {
   cancel(): Promise<{ ok: boolean }>;
   finishFromFrontend(options: { endAt: number }): Promise<{ ok: boolean }>;
   getState(): Promise<NativeRestTimerStateResult>;
-  checkStatus(): Promise<{ notificationsEnabled: boolean; exactAlarmAllowed: boolean }>;
+  checkStatus(): Promise<{
+    notificationsEnabled: boolean;
+    doneChannelDegraded?: boolean;
+    exactAlarmAllowed: boolean;
+    ignoringBatteryOptimizations?: boolean;
+  }>;
   requestNotificationPermission(): Promise<{ granted: boolean }>;
+  requestIgnoreBatteryOptimizations(): Promise<{ opened: boolean; alreadyIgnoring?: boolean }>;
+  openAlarmChannelSettings(): Promise<{ opened: boolean }>;
   openNotificationSettings(): Promise<{ opened: boolean }>;
   openExactAlarmSettings(): Promise<{ opened: boolean }>;
 }
@@ -55,7 +68,9 @@ export interface RestTimerSnapshot extends RestTimerState {
 export interface RestAlertStatus {
   isNative: boolean;
   notificationsEnabled: boolean;
+  doneChannelDegraded: boolean;
   exactAlarmAllowed: boolean;
+  ignoringBatteryOptimizations: boolean;
 }
 
 type Listener = (snap: RestTimerSnapshot) => void;
@@ -144,7 +159,7 @@ function playFinishChime() {
   }
 }
 
-/** 查询当前系统通知与精确闹钟权限状态 */
+/** 查询当前系统通知、高优渠道、精确闹钟与电池后台白名单状态 */
 export async function getRestAlertStatus(): Promise<RestAlertStatus> {
   if (Capacitor.isNativePlatform()) {
     try {
@@ -152,10 +167,18 @@ export async function getRestAlertStatus(): Promise<RestAlertStatus> {
       return {
         isNative: true,
         notificationsEnabled: Boolean(res.notificationsEnabled),
+        doneChannelDegraded: Boolean(res.doneChannelDegraded),
         exactAlarmAllowed: Boolean(res.exactAlarmAllowed),
+        ignoringBatteryOptimizations: Boolean(res.ignoringBatteryOptimizations),
       };
     } catch {
-      return { isNative: true, notificationsEnabled: false, exactAlarmAllowed: false };
+      return {
+        isNative: true,
+        notificationsEnabled: false,
+        doneChannelDegraded: false,
+        exactAlarmAllowed: false,
+        ignoringBatteryOptimizations: false,
+      };
     }
   }
 
@@ -163,7 +186,9 @@ export async function getRestAlertStatus(): Promise<RestAlertStatus> {
   return {
     isNative: false,
     notificationsEnabled: webGranted,
+    doneChannelDegraded: false,
     exactAlarmAllowed: false,
+    ignoringBatteryOptimizations: true,
   };
 }
 
@@ -191,6 +216,28 @@ export async function ensureRestNotificationPermission(): Promise<'granted' | 'd
     return 'denied';
   }
   return 'web';
+}
+
+/** 一键弹出系统「忽略电池优化 / 允许后台运行不受限制」授权窗（防国产 ROM 锁屏冻结倒计时） */
+export async function requestIgnoreBatteryOptimizations(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    const res = await NativeRestTimer.requestIgnoreBatteryOptimizations();
+    return Boolean(res.opened || res.alreadyIgnoring);
+  } catch {
+    return false;
+  }
+}
+
+/** 一键直达本 App 的「健身倒计时到点响铃（高优）」具体通知渠道设置页 */
+export async function openRestAlarmChannelSettings(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    await NativeRestTimer.openAlarmChannelSettings();
+    return true;
+  } catch {
+    return openRestNotificationSettings();
+  }
 }
 
 /** 一键打开手机系统里 Roseonly💐 的通知与悬浮横幅设置页（仅安卓原生有效） */
@@ -440,11 +487,15 @@ export async function startRestTimer(sec: number, label = '组间休息') {
     try {
       const res = await NativeRestTimer.start({ totalSec: cleanSec, endAt, label });
       if (perm !== 'granted' || !res.notificationsEnabled) {
-        showToast('请点「通知设置」开启通知权限，锁屏/后台才能弹窗', 'err');
+        showToast('请点「开启通知」授权，锁屏/后台才能弹出提醒', 'err');
+      } else if (res.ignoringBatteryOptimizations === false) {
+        showToast(`已开启 ${cleanSec}s 倒计时 · 建议点上方「允许后台」防手机锁屏冻结`, 'info');
+      } else if (res.doneChannelDegraded) {
+        showToast(`已开启 ${cleanSec}s 倒计时 · 请点上方开启「悬浮/响铃」防静音`, 'info');
       } else if (!res.exactAlarmAllowed) {
         showToast(`已开启 ${cleanSec}s 状态栏倒数（建议授权精确闹钟防延迟）`, 'info');
       } else {
-        showToast(`已开启 ${cleanSec}s 倒计时 · 状态栏实时走秒，锁屏/划后台也会准点响`, 'info');
+        showToast(`已开启 ${cleanSec}s 倒计时 · 锁屏/切后台到点将直接响铃震动弹窗`, 'info');
       }
     } catch {
       showToast(`已开启 ${cleanSec}s 倒计时`, 'info');

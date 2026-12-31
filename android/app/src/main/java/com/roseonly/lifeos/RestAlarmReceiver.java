@@ -10,10 +10,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.Ringtone;
 import android.media.RingtoneManager;
+import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -21,10 +27,14 @@ import android.os.VibratorManager;
 import androidx.core.app.NotificationCompat;
 
 /**
- * 健身组间休息真闹钟广播接收器：
+ * 健身组间休息真闹钟广播接收器（v1.6.2 四重必响架构）：
  * 1. 使用系统最高优先级的 AlarmManager.setAlarmClock 穿透 Doze 休眠与国产 ROM 后台冻结；
- * 2. 即使 App 被切后台、锁屏甚至划掉任务卡片，到点仍强制唤醒发出高优先级横幅通知 + 提示音 + 三段震动；
- * 3. 同时接收状态栏倒计时通知上的「取消倒计时」快捷操作，并用 SharedPreferences 做跨进程幂等去重，绝不响两遍。
+ * 2. 即使 App 被切后台、锁屏甚至划掉任务卡片，到点强制唤醒：
+ *    ① 申请 CPU + 亮屏 WakeLock 点亮屏幕；
+ *    ② 发出全新 v3 闹钟级高优渠道通知（IMPORTANCE_HIGH + FullScreenIntent + 锁屏公开可见）；
+ *    ③ 主动通过 USAGE_ALARM 闹钟声道播清脆提示音（绕过国产 ROM 默认折叠/静音普通通知的坑）；
+ *    ④ 使用 USAGE_ALARM 震动属性触发三段强震（穿透普通勿扰模式）；
+ * 3. 用 SharedPreferences + 同步锁做严格幂等去重，确保前台服务与系统闹钟双保险绝不重响两遍。
  */
 public class RestAlarmReceiver extends BroadcastReceiver {
 
@@ -44,12 +54,14 @@ public class RestAlarmReceiver extends BroadcastReceiver {
     public static final String KEY_STATUS = "status"; // idle | running | fired | cancelled
     public static final String KEY_PENDING_ROUTE = "pending_route";
 
-    public static final String DONE_CHANNEL_ID = "roseonly_rest_done_v2";
+    /** 全新 v3 闹钟级响铃渠道，彻底摆脱旧版被 ROM 降级/静默的历史渠道配置 */
+    public static final String DONE_CHANNEL_ID = "roseonly_rest_alarm_v3";
     public static final int DONE_NOTIFICATION_ID = 202602;
     private static final int ALARM_REQUEST_CODE = 202611;
     private static final int SHOW_APP_REQUEST_CODE = 202612;
+    private static final int FULLSCREEN_REQUEST_CODE = 202613;
 
-    private static final long[] VIBRATION_PATTERN = new long[]{0, 320, 140, 320, 140, 480};
+    private static final long[] VIBRATION_PATTERN = new long[]{0, 340, 130, 340, 130, 520};
     private static final Object FIRE_LOCK = new Object();
 
     @Override
@@ -100,26 +112,29 @@ public class RestAlarmReceiver extends BroadcastReceiver {
         return route == null ? "" : route;
     }
 
-    /** 注册系统真闹钟：优先 AlarmManager.setAlarmClock（与系统时钟同级唤醒权） */
-    public static boolean scheduleAlarm(Context context, long endAt, int totalSec, String label) {
+    /**
+     * 注册系统真闹钟：优先 AlarmManager.setAlarmClock（与系统时钟同级最高唤醒权）。
+     * 返回调度模式：alarmClock | exact | inexact | failed
+     */
+    public static String scheduleAlarm(Context context, long endAt, int totalSec, String label) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (am == null) return false;
+        if (am == null) return "failed";
+
+        // 先彻底撤销旧 PendingIntent，再创建全新 PendingIntent 注册，避免定制 ROM 状态错乱
+        cancelAlarmOnly(context);
 
         PendingIntent fireIntent = buildAlarmPendingIntent(context, endAt, totalSec, label);
-        am.cancel(fireIntent);
-
         PendingIntent showIntent = buildOpenWorkoutPendingIntent(context, SHOW_APP_REQUEST_CODE);
 
         try {
             AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(endAt, showIntent);
             am.setAlarmClock(clockInfo, fireIntent);
-            return true;
+            return "alarmClock";
         } catch (SecurityException se) {
-            // 极少数未授精确闹钟权限的机型降级到允许休眠唤醒闹钟
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, fireIntent);
-                    return true;
+                    return "exact";
                 }
             } catch (Throwable ignored) {
                 // 继续降级
@@ -130,22 +145,31 @@ public class RestAlarmReceiver extends BroadcastReceiver {
                 } else {
                     am.set(AlarmManager.RTC_WAKEUP, endAt, fireIntent);
                 }
-                return true;
+                return "inexact";
             } catch (Throwable ignored) {
-                return false;
+                return "failed";
             }
         } catch (Throwable ignored) {
-            return false;
+            return "failed";
         }
     }
 
-    /** 仅取消系统闹钟，不改动状态 */
+    /** 仅取消系统闹钟，不改动运行态 */
     public static void cancelAlarmOnly(Context context) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        PendingIntent pi = buildAlarmPendingIntent(context, 0L, 60, "组间休息");
-        am.cancel(pi);
-        pi.cancel();
+        Intent intent = new Intent(context, RestAlarmReceiver.class);
+        intent.setAction(ACTION_ALARM_FIRED);
+        PendingIntent existing = PendingIntent.getBroadcast(
+                context,
+                ALARM_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
+        );
+        if (existing != null) {
+            am.cancel(existing);
+            existing.cancel();
+        }
     }
 
     /** 全面停止前台倒计时服务、取消系统闹钟并清掉常驻通知 */
@@ -187,7 +211,7 @@ public class RestAlarmReceiver extends BroadcastReceiver {
         }
     }
 
-    /** 到点触发高优先级系统通知 + 提示音 + 三段强震动（带严格去重锁） */
+    /** 到点触发：亮屏唤醒 + 高优闹钟渠道通知(含全屏意图) + 主动闹钟声道提示音 + 三段闹钟强震 */
     public static void fireFinishAlert(Context context, long endAt, int totalSec, String label) {
         synchronized (FIRE_LOCK) {
             SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -217,28 +241,41 @@ public class RestAlarmReceiver extends BroadcastReceiver {
             RestTimerService.stop(context);
         }
 
-        // 短暂申请 CPU 唤醒锁，保证锁屏状态下完整送出通知与震动
-        PowerManager.WakeLock wakeLock = null;
+        // 1. 短暂申请 CPU 唤醒锁与亮屏锁（最多 5 秒自动释放），确保锁屏时完整送达声音、震动与弹窗
+        PowerManager.WakeLock cpuWakeLock = null;
+        PowerManager.WakeLock screenWakeLock = null;
         try {
             PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roseonly:rest_alarm_wake");
-                wakeLock.acquire(3500L);
+                cpuWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roseonly:rest_alarm_cpu");
+                cpuWakeLock.acquire(5000L);
+                if (!pm.isInteractive()) {
+                    //noinspection deprecation
+                    screenWakeLock = pm.newWakeLock(
+                            PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                                    | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                                    | PowerManager.ON_AFTER_RELEASE,
+                            "roseonly:rest_alarm_screen"
+                    );
+                    screenWakeLock.acquire(3500L);
+                }
             }
         } catch (Throwable ignored) {
-            // 忽略省电限制
+            // 忽略极少数设备亮屏限制
         }
 
         try {
+            // 2. 发出高优先级闹钟级通知（带 FullScreenIntent，穿透锁屏与折叠栏）
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 ensureDoneChannel(nm);
                 nm.cancel(RestTimerService.ONGOING_NOTIFICATION_ID);
 
                 PendingIntent openIntent = buildOpenWorkoutPendingIntent(context, SHOW_APP_REQUEST_CODE + 1);
-                Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                PendingIntent fullScreenIntent = buildOpenWorkoutPendingIntent(context, FULLSCREEN_REQUEST_CODE);
+                Uri soundUri = resolveAlertSoundUri();
 
-                Notification notification = new NotificationCompat.Builder(context, DONE_CHANNEL_ID)
+                NotificationCompat.Builder builder = new NotificationCompat.Builder(context, DONE_CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_stat_roseonly)
                         .setContentTitle("⏱️ 组间休息结束 · 上重量！")
                         .setContentText(label + "（" + totalSec + "秒）已到，点此准备开始下一组")
@@ -248,53 +285,156 @@ public class RestAlarmReceiver extends BroadcastReceiver {
                         .setCategory(NotificationCompat.CATEGORY_ALARM)
                         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                         .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
-                        .setSound(soundUri)
                         .setVibrate(VIBRATION_PATTERN)
                         .setAutoCancel(true)
                         .setContentIntent(openIntent)
-                        .build();
+                        .setFullScreenIntent(fullScreenIntent, true);
 
-                nm.notify(DONE_NOTIFICATION_ID, notification);
+                if (soundUri != null) {
+                    builder.setSound(soundUri, AudioManager.STREAM_ALARM);
+                }
+
+                nm.notify(DONE_NOTIFICATION_ID, builder.build());
             }
 
+            // 3. 主动通过 USAGE_ALARM 闹钟声道播放 2.2 秒清脆提示音（绕开 ROM 静默通知限制）
+            playNativeAlarmSound(context.getApplicationContext());
+
+            // 4. 主动触发 USAGE_ALARM 三段强震（绕开普通勿扰拦截）
             triggerHapticVibration(context);
         } finally {
-            if (wakeLock != null && wakeLock.isHeld()) {
-                try {
-                    wakeLock.release();
-                } catch (Throwable ignored) {
-                    // 忽略释放异常
-                }
+            final PowerManager.WakeLock finalCpu = cpuWakeLock;
+            final PowerManager.WakeLock finalScreen = screenWakeLock;
+            // 延迟 3 秒释放锁，确保异步铃声和震动完整播完
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                releaseWakeLockQuietly(finalScreen);
+                releaseWakeLockQuietly(finalCpu);
+            }, 3000L);
+        }
+    }
+
+    private static void releaseWakeLockQuietly(PowerManager.WakeLock wl) {
+        if (wl != null && wl.isHeld()) {
+            try {
+                wl.release();
+            } catch (Throwable ignored) {
+                // 忽略已超时释放的异常
             }
         }
     }
 
-    /** 创建高优先级完成提醒渠道（Android 8+ 抬头横幅 + 锁屏可见 + 铃声 + 震动） */
+    private static Uri resolveAlertSoundUri() {
+        Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        if (uri == null) {
+            uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        }
+        return uri;
+    }
+
+    /**
+     * 主动使用闹钟声道（USAGE_ALARM）播放短促清脆的结束提示音：
+     * 即使国产手机系统将 App 通知默认折叠或关闭横幅声音，到点依然能直接听见清晰响铃。
+     */
+    private static void playNativeAlarmSound(Context appContext) {
+        try {
+            AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && am.getStreamVolume(AudioManager.STREAM_ALARM) <= 0) {
+                // 尊重用户把闹钟音量完全拉成 0 的静音习惯，只震动不强行调大系统音量
+                return;
+            }
+        } catch (Throwable ignored) {
+            // 继续尝试播放
+        }
+
+        try {
+            Uri uri = resolveAlertSoundUri();
+            if (uri != null) {
+                Ringtone ringtone = RingtoneManager.getRingtone(appContext, uri);
+                if (ringtone != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        ringtone.setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build());
+                    }
+                    ringtone.play();
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        try {
+                            if (ringtone.isPlaying()) {
+                                ringtone.stop();
+                            }
+                        } catch (Throwable ignored) {
+                            // 忽略停止异常
+                        }
+                    }, 2200L);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {
+            // 降级为内置蜂鸣三连音
+        }
+
+        // 兜底：使用 Android 原生 ToneGenerator 在闹钟声道发出清脆三连滴声
+        try {
+            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
+            Handler mainHandler = new Handler(Looper.getMainLooper());
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 320);
+            mainHandler.postDelayed(() -> {
+                try {
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 320);
+                } catch (Throwable ignored) {
+                    // 忽略
+                }
+            }, 460L);
+            mainHandler.postDelayed(() -> {
+                try {
+                    tg.release();
+                } catch (Throwable ignored) {
+                    // 忽略
+                }
+            }, 1300L);
+        } catch (Throwable ignored) {
+            // 忽略设备无音频输出能力
+        }
+    }
+
+    /** 创建高优先级闹钟响铃渠道（Android 8+ 抬头横幅 + 锁屏公开 + 闹钟声道 + 震动 + 绕过勿扰） */
     public static void ensureDoneChannel(NotificationManager nm) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         if (nm.getNotificationChannel(DONE_CHANNEL_ID) != null) return;
 
         NotificationChannel channel = new NotificationChannel(
                 DONE_CHANNEL_ID,
-                "健身倒计时到点响铃",
+                "健身倒计时到点响铃（高优）",
                 NotificationManager.IMPORTANCE_HIGH
         );
-        channel.setDescription("组间休息结束时的锁屏弹出、横幅提醒与震动");
+        channel.setDescription("组间休息结束时的锁屏唤醒、悬浮横幅、闹钟提示音与震动");
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         channel.enableVibration(true);
         channel.setVibrationPattern(VIBRATION_PATTERN);
         channel.enableLights(true);
         channel.setBypassDnd(true);
 
-        Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        Uri soundUri = resolveAlertSoundUri();
         if (soundUri != null) {
             AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
             channel.setSound(soundUri, attrs);
         }
         nm.createNotificationChannel(channel);
+    }
+
+    /** 检查高优先级到点响铃渠道是否被系统/用户降级为无弹窗或关闭 */
+    public static boolean isDoneChannelDegraded(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return false;
+        ensureDoneChannel(nm);
+        NotificationChannel ch = nm.getNotificationChannel(DONE_CHANNEL_ID);
+        if (ch == null) return false;
+        return ch.getImportance() < NotificationManager.IMPORTANCE_HIGH;
     }
 
     private static void triggerHapticVibration(Context context) {
@@ -310,8 +450,18 @@ public class RestAlarmReceiver extends BroadcastReceiver {
             }
             if (vibrator == null || !vibrator.hasVibrator()) return;
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, -1));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                VibrationAttributes attrs = new VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_ALARM)
+                        .build();
+                vibrator.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, -1), attrs);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                //noinspection deprecation
+                vibrator.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, -1), attrs);
             } else {
                 //noinspection deprecation
                 vibrator.vibrate(VIBRATION_PATTERN, -1);

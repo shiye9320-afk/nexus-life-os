@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -22,19 +23,22 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * 健身组间实时倒计时前台服务：
- * - 通过系统原生 Chronometer 倒计时通知，在状态栏与锁屏界面每秒实时走秒，切到微信或关闭屏幕也能直接查看剩余秒数；
- * - 通知栏附带「取消倒计时」按钮，随时一键关闭；
- * - 内置精确 Handler 与 RestAlarmReceiver 系统真闹钟形成双保险，确保准点响铃震动绝不延迟。
+ * 健身组间实时倒计时前台服务（v1.6.2 抗锁屏休眠加固版）：
+ * - 通过系统原生 Chronometer 倒计时通知，在状态栏与锁屏界面每秒实时走秒；
+ * - 倒计时运行期间（通常 30~120 秒）持有带安全上限（最长 6 分钟）的 PARTIAL_WAKE_LOCK，
+ *   防止锁屏瞬间 CPU 休眠导致定时冻结，基于绝对墙钟每秒精确校时，到点误差 < 100ms；
+ * - 同时与 RestAlarmReceiver 系统真闹钟（setAlarmClock）构成双保险，即便划掉后台卡片仍准点响铃。
  */
 public class RestTimerService extends Service {
 
     public static final String ONGOING_CHANNEL_ID = "roseonly_rest_ongoing_v2";
     public static final int ONGOING_NOTIFICATION_ID = 202601;
     private static final int CANCEL_REQUEST_CODE = 202621;
+    private static final long MAX_WAKE_LOCK_MS = 6L * 60L * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable finishRunnable;
+    private Runnable tickRunnable;
+    private PowerManager.WakeLock timerWakeLock;
     private long currentEndAt = 0L;
     private int currentTotalSec = 60;
     private String currentLabel = "组间休息";
@@ -105,29 +109,70 @@ public class RestTimerService extends Service {
             startForeground(ONGOING_NOTIFICATION_ID, notification);
         }
 
-        scheduleLocalFinishCheck(endAt - now);
+        long remainMs = endAt - now;
+        acquireShortWakeLock(remainMs);
+        startWallClockWatchdog();
         return START_REDELIVER_INTENT;
     }
 
-    private void scheduleLocalFinishCheck(long delayMs) {
-        if (finishRunnable != null) {
-            handler.removeCallbacks(finishRunnable);
+    /** 仅在短时组间休息倒计时期间申请限时 CPU 唤醒锁，防止锁屏立刻冻结计时，到点/销毁自动释放 */
+    private void acquireShortWakeLock(long remainMs) {
+        releaseTimerWakeLock();
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                long timeoutMs = Math.min(Math.max(remainMs + 6000L, 10000L), MAX_WAKE_LOCK_MS);
+                timerWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roseonly:rest_timer_running");
+                timerWakeLock.setReferenceCounted(false);
+                timerWakeLock.acquire(timeoutMs);
+            }
+        } catch (Throwable ignored) {
+            // 降级依赖 AlarmManager.setAlarmClock
+        }
+    }
+
+    private void releaseTimerWakeLock() {
+        if (timerWakeLock != null) {
+            try {
+                if (timerWakeLock.isHeld()) {
+                    timerWakeLock.release();
+                }
+            } catch (Throwable ignored) {
+                // 忽略已超时释放的异常
+            }
+            timerWakeLock = null;
+        }
+    }
+
+    /** 基于系统绝对墙钟（System.currentTimeMillis）的精确守护循环，避免单次 postDelayed 漂移 */
+    private void startWallClockWatchdog() {
+        if (tickRunnable != null) {
+            handler.removeCallbacks(tickRunnable);
         }
         final long targetEndAt = currentEndAt;
         final int targetTotalSec = currentTotalSec;
         final String targetLabel = currentLabel;
 
-        finishRunnable = () -> {
-            RestAlarmReceiver.fireFinishAlert(
-                    getApplicationContext(),
-                    targetEndAt,
-                    targetTotalSec,
-                    targetLabel
-            );
-            stopSelf();
+        tickRunnable = new Runnable() {
+            @Override
+            public void run() {
+                long remainMs = targetEndAt - System.currentTimeMillis();
+                if (remainMs <= 80L) {
+                    releaseTimerWakeLock();
+                    RestAlarmReceiver.fireFinishAlert(
+                            getApplicationContext(),
+                            targetEndAt,
+                            targetTotalSec,
+                            targetLabel
+                    );
+                    stopSelf();
+                    return;
+                }
+                long nextDelay = Math.min(1000L, remainMs);
+                handler.postDelayed(this, Math.max(50L, nextDelay));
+            }
         };
-        // 延迟毫秒与绝对时间同步，到点即响（与 AlarmManager 共用幂等锁防重复）
-        handler.postDelayed(finishRunnable, Math.max(50L, delayMs));
+        handler.post(tickRunnable);
     }
 
     private Notification buildOngoingNotification(long endAt, int totalSec, String label) {
@@ -188,17 +233,17 @@ public class RestTimerService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // 用户划掉后台任务卡片时，系统真闹钟（AlarmManager.setAlarmClock）仍留在系统底层准点唤醒；
-        // 这里仅确保服务本身不被异常残留，不撤销系统闹钟。
+        // 用户划掉后台任务卡片时，系统真闹钟（AlarmManager.setAlarmClock）仍留在系统底层准点唤醒
         super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public void onDestroy() {
-        if (finishRunnable != null) {
-            handler.removeCallbacks(finishRunnable);
-            finishRunnable = null;
+        if (tickRunnable != null) {
+            handler.removeCallbacks(tickRunnable);
+            tickRunnable = null;
         }
+        releaseTimerWakeLock();
         super.onDestroy();
     }
 }
