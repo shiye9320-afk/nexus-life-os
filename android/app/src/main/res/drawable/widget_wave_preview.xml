@@ -1,37 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 桌面添加列表与初始态使用的静态包豪斯波浪水位矢量图 -->
+<!-- 桌面小组件选择器静态预览：全幅双层电光蓝波浪水池 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="54dp"
-    android:height="52dp"
-    android:viewportWidth="54"
-    android:viewportHeight="52">
-    <!-- 纯白背景 -->
+    android:width="140dp"
+    android:height="120dp"
+    android:viewportWidth="140"
+    android:viewportHeight="120">
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M0,0 L54,0 L54,52 L0,52 Z" />
-    <!-- 右侧刻度线 -->
+        android:fillColor="#F4F4F0"
+        android:pathData="M8,2 H132 A6,6 0 0 1 138,8 V112 A6,6 0 0 1 132,118 H8 A6,6 0 0 1 2,112 V8 A6,6 0 0 1 8,2 Z" />
     <path
-        android:strokeColor="#380A0A0A"
-        android:strokeWidth="1.2"
-        android:pathData="M45,14 L52,14 M43,26 L52,26 M45,38 L52,38" />
-    <!-- 后层反相波浪 -->
+        android:fillColor="#301A56FF"
+        android:pathData="M2,64 Q36,52 70,64 T138,64 L138,112 A6,6 0 0 1 132,118 H8 A6,6 0 0 1 2,112 Z" />
     <path
-        android:fillColor="#331A56FF"
-        android:pathData="M0,31 Q13.5,36 27,31 T54,31 L54,52 L0,52 Z" />
-    <!-- 前层主波浪水体 -->
-    <path
-        android:fillColor="#551A56FF"
-        android:pathData="M0,29 Q13.5,23 27,29 T54,29 L54,52 L0,52 Z" />
-    <!-- 锐利电光蓝主波浪水位线 -->
+        android:fillColor="#541A56FF"
+        android:pathData="M2,68 Q36,80 70,66 T138,68 L138,112 A6,6 0 0 1 132,118 H8 A6,6 0 0 1 2,112 Z" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#1A56FF"
-        android:strokeWidth="2.2"
-        android:pathData="M0,29 Q13.5,23 27,29 T54,29" />
-    <!-- 包豪斯粗黑边框 -->
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M2,68 Q36,80 70,66 T138,68" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#0A0A0A"
-        android:strokeWidth="3.5"
-        android:pathData="M1.75,1.75 L52.25,1.75 L52.25,50.25 L1.75,50.25 Z" />
+        android:strokeWidth="2.4"
+        android:pathData="M8,2 H132 A6,6 0 0 1 138,8 V112 A6,6 0 0 1 132,118 H8 A6,6 0 0 1 2,112 V8 A6,6 0 0 1 8,2 Z" />
 </vector>

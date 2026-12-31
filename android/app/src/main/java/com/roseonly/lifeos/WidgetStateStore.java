@@ -8,8 +8,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -221,10 +224,11 @@ public class WidgetStateStore {
         views.setTextViewText(R.id.w4_next_title, nextTitle);
 
         views.setTextViewText(R.id.w4_water_value, waterMl + " ml");
-        views.setTextViewText(R.id.w4_water_pct, "水位 " + waterPct + "%");
+        views.setTextViewText(R.id.w4_water_pct, waterPct + "%");
+        views.setTextViewText(R.id.w4_water_goal, "目标 " + waterGoal + "ml");
 
-        // 高清矢量绘制右侧双层正弦波浪水位线（3x xxhdpi 清晰锐利）
-        Bitmap wave4 = renderWaterWaveBitmap(150, 156, waterPct, phaseStep * 0.92f);
+        // 高清矢量绘制通栏全幅双层电光蓝大波浪水池（圆角与左侧任务卡严丝合缝）
+        Bitmap wave4 = renderFullCardWaveBitmap(420, 360, waterPct, phaseStep * 0.92f, 22f, 5.5f);
         views.setImageViewBitmap(R.id.w4_water_wave_img, wave4);
 
         if (reviewDone) {
@@ -268,7 +272,7 @@ public class WidgetStateStore {
         views.setTextViewText(R.id.w2_water_value, waterMl + " ml");
         views.setTextViewText(R.id.w2_water_pct, waterPct + "%");
 
-        Bitmap wave2 = renderWaterWaveBitmap(126, 78, waterPct, phaseStep * 0.92f);
+        Bitmap wave2 = renderFullCardWaveBitmap(360, 168, waterPct, phaseStep * 0.92f, 20f, 5.2f);
         views.setImageViewBitmap(R.id.w2_water_wave_img, wave2);
 
         if (reviewDone) {
@@ -291,46 +295,51 @@ public class WidgetStateStore {
     }
 
     /**
-     * 用原生 Canvas 实时绘制包豪斯双层电光蓝正弦波浪水位线罐（抗锯齿高清 Bitmap）：
-     * - 纯白背景 + 右侧 25%/50%/75% 精密刻度线
-     * - 后层反相半透明波浪 + 前层通透水体 + 鲜明粗实线主波峰 + 微水泡点缀
-     * - 外围包豪斯实黑硬边
+     * 用原生 Canvas 实时绘制通栏全幅双层电光蓝大波浪水池（一体式圆角粗黑边，与 App 首页同款）：
+     * - 透明画布 + 圆角裁切，与左侧任务卡 8dp 圆角、2dp 实黑边、#F4F4F0 瑞士米白底严丝合缝；
+     * - 双层反相大起伏正弦波浪横贯卡片最左到最右，配柔和液面渐变、白高光浪脊与正圆水下微泡；
+     * - 每次点击 +250ml 推进波浪相位，呈现自然流动与水位漫升感。
      */
-    private static Bitmap renderWaterWaveBitmap(int width, int height, int percent, float phaseRad) {
+    private static Bitmap renderFullCardWaveBitmap(
+            int width,
+            int height,
+            int percent,
+            float phaseRad,
+            float cornerRadiusPx,
+            float borderWidthPx
+    ) {
         Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);
 
-        // 1. 纯白罐底
+        float half = borderWidthPx / 2f;
+        RectF cardRect = new RectF(half, half, width - half, height - half);
+        Path clipPath = new Path();
+        clipPath.addRoundRect(cardRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW);
+
+        canvas.save();
+        canvas.clipPath(clipPath);
+
+        // 1. 瑞士米白底（与左侧任务卡片底色完全一致）
         Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bgPaint.setColor(0xFFFFFFFF);
+        bgPaint.setColor(0xFFF4F4F0);
         canvas.drawRect(0, 0, width, height, bgPaint);
 
-        // 2. 右侧精密水位刻度短线（25% / 50% / 75%）
-        Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tickPaint.setColor(0x3D0A0A0A);
-        tickPaint.setStrokeWidth(Math.max(2f, height * 0.022f));
-        float[] ratios = new float[]{0.25f, 0.50f, 0.75f};
-        for (int i = 0; i < ratios.length; i++) {
-            float ty = height * ratios[i];
-            float tickLen = (i == 1) ? width * 0.22f : width * 0.14f;
-            canvas.drawLine(width - tickLen - 4f, ty, width - 4f, ty, tickPaint);
-        }
-
-        // 3. 水位高度映射（0% 留一丝清爽底波；1%..100% 线性无死区上升到顶部波峰留白）
+        // 2. 水位高度映射（0% 贴底留优雅低波；50%~60% 舒展起伏在卡片正中；100% 满盈至顶徽章下方）
         float clamped = Math.max(0f, Math.min(100f, percent));
         float waterY = clamped <= 0f
                 ? height * 0.87f
-                : height * (0.82f - (clamped / 100f) * 0.66f);
+                : height * (0.83f - (clamped / 100f) * 0.63f);
 
-        float ampFront = Math.max(4.5f, height * 0.062f);
+        float ampFront = Math.max(8f, height * 0.068f);
         float ampBack = ampFront * 0.72f;
-        float freq = (float) (Math.PI * 2.0 * 1.25 / width);
+        // 1.15 个完整舒展大波横贯整张喝水卡片
+        float freq = (float) (Math.PI * 2.0 * 1.15 / width);
 
-        // 4. 后层反相波浪填充
+        // 3. 后层反相清透浅蓝波浪
         Path backWave = new Path();
         backWave.moveTo(0, height);
         for (int x = 0; x <= width; x += 2) {
-            float y = waterY + 2f + (float) Math.sin(x * freq + phaseRad + Math.PI) * ampBack;
+            float y = waterY + 3f + (float) Math.sin(x * freq + phaseRad + Math.PI * 0.85) * ampBack;
             backWave.lineTo(x, y);
         }
         backWave.lineTo(width, height);
@@ -338,20 +347,23 @@ public class WidgetStateStore {
 
         Paint backPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         backPaint.setStyle(Paint.Style.FILL);
-        backPaint.setColor(0x331A56FF);
+        backPaint.setColor(0x301A56FF);
         canvas.drawPath(backWave, backPaint);
 
-        // 5. 前层主波浪水体填充 + 鲜明电光蓝波浪线描边
+        // 4. 前层主波浪水体（液面清透浅蓝 -> 水底饱满电光蓝柔和渐变）
         Path frontFill = new Path();
         Path frontStroke = new Path();
+        Path highlightStroke = new Path();
         frontFill.moveTo(0, height);
         for (int x = 0; x <= width; x += 2) {
             float y = waterY + (float) Math.sin(x * freq + phaseRad) * ampFront;
             frontFill.lineTo(x, y);
             if (x == 0) {
                 frontStroke.moveTo(x, y);
+                highlightStroke.moveTo(x, y + 4.5f);
             } else {
                 frontStroke.lineTo(x, y);
+                highlightStroke.lineTo(x, y + 4.5f);
             }
         }
         frontFill.lineTo(width, height);
@@ -359,39 +371,54 @@ public class WidgetStateStore {
 
         Paint frontFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         frontFillPaint.setStyle(Paint.Style.FILL);
-        frontFillPaint.setColor(0x541A56FF);
+        frontFillPaint.setShader(new LinearGradient(
+                0f,
+                Math.max(0f, waterY - ampFront),
+                0f,
+                height,
+                0x451A56FF,
+                0x7D1A56FF,
+                Shader.TileMode.CLAMP
+        ));
         canvas.drawPath(frontFill, frontFillPaint);
 
-        // 水下微气泡（当水位超过 20% 时点缀两颗精致亮白小圆泡）
-        if (clamped >= 20f) {
+        // 5. 水下正圆精致微泡（按短边定半径，100% 正圆绝不压扁）
+        if (clamped >= 15f && (height - waterY) > height * 0.24f) {
             Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             bubblePaint.setStyle(Paint.Style.STROKE);
-            bubblePaint.setStrokeWidth(Math.max(2f, width * 0.018f));
-            bubblePaint.setColor(0xA6FFFFFF);
-            float b1x = width * 0.30f;
-            float b1y = waterY + (height - waterY) * 0.42f;
-            float b2x = width * 0.64f;
-            float b2y = waterY + (height - waterY) * 0.68f;
-            canvas.drawCircle(b1x, b1y, Math.max(3f, width * 0.042f), bubblePaint);
-            canvas.drawCircle(b2x, b2y, Math.max(2.2f, width * 0.030f), bubblePaint);
+            float baseR = Math.max(4f, Math.min(width, height) * 0.022f);
+            bubblePaint.setStrokeWidth(Math.max(2f, baseR * 0.35f));
+            bubblePaint.setColor(0x99FFFFFF);
+
+            float spanY = height - waterY;
+            canvas.drawCircle(width * 0.20f, waterY + spanY * 0.38f, baseR, bubblePaint);
+            canvas.drawCircle(width * 0.78f, waterY + spanY * 0.30f, baseR * 0.78f, bubblePaint);
+            canvas.drawCircle(width * 0.56f, waterY + spanY * 0.58f, baseR * 0.62f, bubblePaint);
         }
 
-        // 主电光蓝波浪水位线
+        // 6. 液面微白折射高光 + 鲜明电光蓝主波浪峰线
+        Paint hiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hiPaint.setStyle(Paint.Style.STROKE);
+        hiPaint.setStrokeWidth(Math.max(2.5f, height * 0.011f));
+        hiPaint.setStrokeCap(Paint.Cap.ROUND);
+        hiPaint.setColor(0x88FFFFFF);
+        canvas.drawPath(highlightStroke, hiPaint);
+
         Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(Math.max(4f, height * 0.045f));
+        strokePaint.setStrokeWidth(Math.max(5.5f, height * 0.021f));
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
         strokePaint.setColor(0xFF1A56FF);
         canvas.drawPath(frontStroke, strokePaint);
 
-        // 6. 最外层包豪斯实黑粗边框
+        canvas.restore();
+
+        // 7. 最外层包豪斯实黑圆角粗边框（与左侧任务卡片 2dp 8dp 圆角 100% 一致）
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
-        float bw = Math.max(5f, Math.min(width, height) * 0.055f);
-        borderPaint.setStrokeWidth(bw);
+        borderPaint.setStrokeWidth(borderWidthPx);
         borderPaint.setColor(0xFF0A0A0A);
-        float half = bw / 2f;
-        canvas.drawRect(half, half, width - half, height - half, borderPaint);
+        canvas.drawRoundRect(cardRect, cornerRadiusPx, cornerRadiusPx, borderPaint);
 
         return bmp;
     }

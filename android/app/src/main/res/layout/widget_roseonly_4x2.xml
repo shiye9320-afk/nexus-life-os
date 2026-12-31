@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Roseonly💐 4×2 全能自律面板（浅色包豪斯白底粗黑边 + 喝水右侧双层正弦波浪水位线） -->
+<!-- Roseonly💐 4×2 全能自律面板（全幅双层电光蓝波浪水池 + 顶部饮水徽章对齐 + 顶栏居中零裁切） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w4_root"
     android:layout_width="match_parent"
@@ -11,11 +11,12 @@
     android:paddingRight="14dp"
     android:paddingBottom="12dp">
 
-    <!-- 顶栏：品牌名 + 日期 + 连击微章 + 一键 3 分复盘 -->
+    <!-- 顶栏：品牌名 + 日期 + 连击微章 + 一键 3 分复盘（统一 includeFontPadding=false 垂直居中防裁切） -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="26dp"
         android:orientation="horizontal">
 
         <LinearLayout
@@ -30,6 +31,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Roseonly💐"
                 android:textColor="#0A0A0A"
@@ -41,6 +43,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="01/01"
                 android:textColor="#5A5A54"
@@ -48,41 +51,41 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 连续自律连击徽章（柠檬黄硬边，点击直达我的统计） -->
+        <!-- 连续自律连击徽章（柠檬黄硬边，垂直居中零裁切） -->
         <TextView
             android:id="@+id/w4_streak_badge"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="24dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/widget_box_yellow"
+            android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingLeft="7dp"
-            android:paddingTop="2dp"
-            android:paddingRight="7dp"
-            android:paddingBottom="2dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
             android:text="🔥 0天"
             android:textColor="#0A0A0A"
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- 一键直达 3 分钟复盘（未写亮黑黄字 / 已写变自律绿） -->
+        <!-- 一键直达 3 分钟复盘（未写黑底黄字 / 已写自律绿，垂直居中零裁切） -->
         <TextView
             android:id="@+id/w4_review_btn"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="24dp"
             android:background="@drawable/widget_box_black"
+            android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingLeft="8dp"
-            android:paddingTop="3dp"
-            android:paddingRight="8dp"
-            android:paddingBottom="3dp"
+            android:paddingLeft="9dp"
+            android:paddingRight="9dp"
             android:text="3分复盘 →"
             android:textColor="#FFE600"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 中下部双列核心区：左列今日任务 / 右列喝水数值+右侧波浪水位线+一键喝水 -->
+    <!-- 中下部双列核心区：左列今日任务 / 右列全幅双层大波浪喝水池 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -92,13 +95,13 @@
         android:orientation="horizontal"
         android:weightSum="10">
 
-        <!-- 左卡片：今日任务进度 + 下一条时段任务（点击进首页时间轴） -->
+        <!-- 左卡片：今日任务进度 + 下一条时段任务 -->
         <LinearLayout
             android:id="@+id/w4_task_card"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="6dp"
-            android:layout_weight="5.1"
+            android:layout_weight="5.0"
             android:background="@drawable/widget_box_surface"
             android:orientation="vertical"
             android:padding="9dp">
@@ -113,10 +116,12 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/widget_box_red"
-                    android:paddingLeft="5dp"
-                    android:paddingTop="1dp"
-                    android:paddingRight="5dp"
-                    android:paddingBottom="1dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:paddingLeft="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingRight="6dp"
+                    android:paddingBottom="2dp"
                     android:text="任务"
                     android:textColor="#FFFFFF"
                     android:textSize="10sp"
@@ -128,6 +133,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="0/0"
                     android:textColor="#0A0A0A"
@@ -149,11 +155,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/widget_box_black"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:paddingLeft="5dp"
-                    android:paddingTop="1dp"
-                    android:paddingRight="5dp"
-                    android:paddingBottom="1dp"
+                    android:paddingLeft="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingRight="6dp"
+                    android:paddingBottom="2dp"
                     android:text="此刻"
                     android:textColor="#FFE600"
                     android:textSize="10sp"
@@ -164,7 +172,7 @@
                     android:id="@+id/w4_next_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="5dp"
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:text="点此安排今日重点任务"
@@ -174,77 +182,131 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 右卡片：喝水数值 + 右侧包豪斯波浪水位线 + 桌面免开 App 一键 +250ml -->
-        <LinearLayout
+        <!-- 右卡片：全幅双层电光蓝波浪水池（波浪横贯整张卡片，文字与按钮叠加在水波之上） -->
+        <FrameLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="4.9"
-            android:background="@drawable/widget_box_surface"
-            android:orientation="vertical"
-            android:padding="8dp">
+            android:layout_weight="5.0">
 
-            <!-- 上区：左喝水数字与占比 | 右波浪水位线罐 -->
-            <LinearLayout
-                android:id="@+id/w4_water_info"
+            <!-- 底层：一体式圆角黑框全幅双层大波浪水池背景 -->
+            <ImageView
+                android:id="@+id/w4_water_wave_img"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="match_parent"
+                android:contentDescription="全幅饮水波浪水位池"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_wave_preview" />
 
+            <!-- 前景：顶部饮水徽章与占比 + 中部大字水量 + 底部 +250ml 按钮 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="9dp">
+
+                <!-- 可点击信息区（点此进入 App 饮食喝水页） -->
                 <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:id="@+id/w4_water_info"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingEnd="5dp">
+                    android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/w4_water_value"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="0 ml"
-                        android:textColor="#0A0A0A"
-                        android:textSize="15sp"
-                        android:textStyle="bold"
-                        android:typeface="monospace" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/w4_water_pct"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:maxLines="1"
-                        android:text="水位 0%"
-                        android:textColor="#1A56FF"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold"
-                        android:typeface="monospace" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/widget_box_blue"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:paddingLeft="6dp"
+                            android:paddingTop="2dp"
+                            android:paddingRight="6dp"
+                            android:paddingBottom="2dp"
+                            android:text="饮水"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/w4_water_pct"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:gravity="end"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:shadowColor="#E6FFFFFF"
+                            android:shadowDx="0"
+                            android:shadowDy="0"
+                            android:shadowRadius="3"
+                            android:text="0%"
+                            android:textColor="#1A56FF"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:typeface="monospace" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/w4_water_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:shadowColor="#F2FFFFFF"
+                            android:shadowDx="0"
+                            android:shadowDy="0"
+                            android:shadowRadius="4"
+                            android:text="0 ml"
+                            android:textColor="#0A0A0A"
+                            android:textSize="19sp"
+                            android:textStyle="bold"
+                            android:typeface="monospace" />
+
+                        <TextView
+                            android:id="@+id/w4_water_goal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:shadowColor="#F2FFFFFF"
+                            android:shadowDx="0"
+                            android:shadowDy="0"
+                            android:shadowRadius="3"
+                            android:text="目标 1800ml"
+                            android:textColor="#3A3A35"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
 
-                <!-- 喝水右侧：实时动态双层电光蓝波浪水位线 -->
-                <ImageView
-                    android:id="@+id/w4_water_wave_img"
-                    android:layout_width="50dp"
-                    android:layout_height="match_parent"
-                    android:contentDescription="饮水波浪水位线"
-                    android:scaleType="fitXY"
-                    android:src="@drawable/widget_wave_preview" />
+                <TextView
+                    android:id="@+id/w4_add_water_btn"
+                    android:layout_width="match_parent"
+                    android:layout_height="30dp"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/widget_box_blue_btn"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="+250ml 喝水"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/w4_add_water_btn"
-                android:layout_width="match_parent"
-                android:layout_height="30dp"
-                android:layout_marginTop="6dp"
-                android:background="@drawable/widget_box_blue_btn"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="+250ml 喝水"
-                android:textColor="#FFFFFF"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+        </FrameLayout>
     </LinearLayout>
 </LinearLayout>

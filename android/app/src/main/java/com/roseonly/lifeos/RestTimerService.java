@@ -8,11 +8,13 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -23,11 +25,13 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * 健身组间实时倒计时前台服务（v1.6.2 抗锁屏休眠加固版）：
- * - 通过系统原生 Chronometer 倒计时通知，在状态栏与锁屏界面每秒实时走秒；
- * - 倒计时运行期间（通常 30~120 秒）持有带安全上限（最长 6 分钟）的 PARTIAL_WAKE_LOCK，
- *   防止锁屏瞬间 CPU 休眠导致定时冻结，基于绝对墙钟每秒精确校时，到点误差 < 100ms；
- * - 同时与 RestAlarmReceiver 系统真闹钟（setAlarmClock）构成双保险，即便划掉后台卡片仍准点响铃。
+ * 健身组间实时倒计时前台服务（v1.6.3 抗墓碑冻结终极必响版）：
+ * 1. 使用 FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK + 静态全 0 静音 AudioTrack（不抢音乐焦点、零噪音），
+ *    让系统 AudioFlinger 保持极短期的活跃输出流，从内核层免疫 vivo OriginOS / 小米 / OPPO 后台墓碑冻结；
+ * 2. 倒计时期间同步持有安全限时 PARTIAL_WAKE_LOCK（上限 6 分钟），到点或取消立即释放；
+ * 3. 使用独立高优线程基于 SystemClock.elapsedRealtime() 精准守护，绝不受主线程 Looper 挂起影响，
+ *    到点 30ms 内立刻停止静音流并触发闹钟声道三连响铃 + 强震 + 亮屏弹窗；
+ * 4. 通知自带 setTimeoutAfter 自动过期保护，彻底杜绝通知栏出现 -00:03 等负数倒计时。
  */
 public class RestTimerService extends Service {
 
@@ -36,12 +40,11 @@ public class RestTimerService extends Service {
     private static final int CANCEL_REQUEST_CODE = 202621;
     private static final long MAX_WAKE_LOCK_MS = 6L * 60L * 1000L;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable tickRunnable;
     private PowerManager.WakeLock timerWakeLock;
-    private long currentEndAt = 0L;
-    private int currentTotalSec = 60;
-    private String currentLabel = "组间休息";
+    private AudioTrack silentKeepAliveTrack;
+    private Thread watchdogThread;
+    private volatile boolean watchdogRunning = false;
+    private volatile long activeSessionToken = 0L;
 
     public static void start(Context context, long endAt, int totalSec, String label) {
         Intent intent = new Intent(context, RestTimerService.class);
@@ -73,109 +76,199 @@ public class RestTimerService extends Service {
             return START_NOT_STICKY;
         }
 
-        long endAt = intent.getLongExtra(RestAlarmReceiver.EXTRA_END_AT, 0L);
-        int totalSec = intent.getIntExtra(RestAlarmReceiver.EXTRA_TOTAL_SEC, 60);
-        String label = intent.getStringExtra(RestAlarmReceiver.EXTRA_LABEL);
-        if (label == null || label.trim().isEmpty()) {
-            label = "组间休息";
-        }
+        final long endAt = intent.getLongExtra(RestAlarmReceiver.EXTRA_END_AT, 0L);
+        final int totalSec = intent.getIntExtra(RestAlarmReceiver.EXTRA_TOTAL_SEC, 60);
+        String rawLabel = intent.getStringExtra(RestAlarmReceiver.EXTRA_LABEL);
+        final String label = (rawLabel == null || rawLabel.trim().isEmpty()) ? "组间休息" : rawLabel;
 
         long now = System.currentTimeMillis();
-        if (endAt <= now) {
+        long remainMs = endAt - now;
+        if (remainMs <= 80L) {
             RestAlarmReceiver.fireFinishAlert(getApplicationContext(), endAt, totalSec, label);
             stopSelf();
             return START_NOT_STICKY;
         }
 
-        currentEndAt = endAt;
-        currentTotalSec = totalSec;
-        currentLabel = label;
-
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
             ensureOngoingChannel(nm);
-            // 开启新一轮倒计时时，清掉上一轮残留的「已结束」横幅
             nm.cancel(RestAlarmReceiver.DONE_NOTIFICATION_ID);
         }
 
-        Notification notification = buildOngoingNotification(endAt, totalSec, label);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                    ONGOING_NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            );
-        } else {
-            startForeground(ONGOING_NOTIFICATION_ID, notification);
-        }
+        Notification notification = buildOngoingNotification(endAt, remainMs, totalSec, label);
+        startForegroundCompat(notification);
 
-        long remainMs = endAt - now;
         acquireShortWakeLock(remainMs);
-        startWallClockWatchdog();
+        startSilentKeepAliveTrack();
+        startElapsedWatchdog(endAt, remainMs, totalSec, label);
+
         return START_REDELIVER_INTENT;
     }
 
-    /** 仅在短时组间休息倒计时期间申请限时 CPU 唤醒锁，防止锁屏立刻冻结计时，到点/销毁自动释放 */
-    private void acquireShortWakeLock(long remainMs) {
+    private void startForegroundCompat(Notification notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                        ONGOING_NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                );
+                return;
+            }
+        } catch (Throwable ignored) {
+            // 极端设备回退 specialUse 或普通前台服务
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                        ONGOING_NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                );
+                return;
+            }
+        } catch (Throwable ignored) {
+            // 继续兜底
+        }
+        startForeground(ONGOING_NOTIFICATION_ID, notification);
+    }
+
+    /**
+     * 启动极轻量静态零音量 AudioTrack（仅在倒计时运行的数十秒内活跃，绝不申请音频焦点、不打断音乐）：
+     * 使系统 AudioFlinger 保持合法音频播放会话，彻底免疫国产 ROM 后台墓碑冻结。
+     */
+    private synchronized void startSilentKeepAliveTrack() {
+        stopSilentKeepAliveTrack();
+        try {
+            int sampleRate = 8000;
+            int frames = sampleRate; // 1 秒全零静音缓冲，硬件循环零 CPU 占用
+            short[] silence = new short[frames];
+            int bufferBytes = frames * 2;
+
+            AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build())
+                    .setBufferSizeInBytes(bufferBytes)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+
+            track.write(silence, 0, frames);
+            track.setLoopPoints(0, frames, -1);
+            track.setVolume(0.0f);
+            track.play();
+            silentKeepAliveTrack = track;
+        } catch (Throwable ignored) {
+            silentKeepAliveTrack = null;
+        }
+    }
+
+    private synchronized void stopSilentKeepAliveTrack() {
+        if (silentKeepAliveTrack != null) {
+            try {
+                if (silentKeepAliveTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
+                    silentKeepAliveTrack.stop();
+                }
+            } catch (Throwable ignored) {
+                // 忽略停止异常
+            }
+            try {
+                silentKeepAliveTrack.release();
+            } catch (Throwable ignored) {
+                // 忽略释放异常
+            }
+            silentKeepAliveTrack = null;
+        }
+    }
+
+    /** 仅在短时组间休息倒计时期间申请限时 CPU 唤醒锁，到点或销毁立即释放 */
+    private synchronized void acquireShortWakeLock(long remainMs) {
         releaseTimerWakeLock();
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
-                long timeoutMs = Math.min(Math.max(remainMs + 6000L, 10000L), MAX_WAKE_LOCK_MS);
+                long timeoutMs = Math.min(Math.max(remainMs + 6000L, 12000L), MAX_WAKE_LOCK_MS);
                 timerWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roseonly:rest_timer_running");
                 timerWakeLock.setReferenceCounted(false);
                 timerWakeLock.acquire(timeoutMs);
             }
         } catch (Throwable ignored) {
-            // 降级依赖 AlarmManager.setAlarmClock
+            // 忽略异常
         }
     }
 
-    private void releaseTimerWakeLock() {
+    private synchronized void releaseTimerWakeLock() {
         if (timerWakeLock != null) {
             try {
                 if (timerWakeLock.isHeld()) {
                     timerWakeLock.release();
                 }
             } catch (Throwable ignored) {
-                // 忽略已超时释放的异常
+                // 忽略
             }
             timerWakeLock = null;
         }
     }
 
-    /** 基于系统绝对墙钟（System.currentTimeMillis）的精确守护循环，避免单次 postDelayed 漂移 */
-    private void startWallClockWatchdog() {
-        if (tickRunnable != null) {
-            handler.removeCallbacks(tickRunnable);
-        }
-        final long targetEndAt = currentEndAt;
-        final int targetTotalSec = currentTotalSec;
-        final String targetLabel = currentLabel;
+    /** 独立线程基于 SystemClock.elapsedRealtime 单调时钟精确守秒，不受主线程与系统校时干扰 */
+    private synchronized void startElapsedWatchdog(
+            final long targetEndAt,
+            final long initialRemainMs,
+            final int totalSec,
+            final String label
+    ) {
+        stopWatchdogThread();
+        final long sessionToken = ++activeSessionToken;
+        final long targetElapsed = SystemClock.elapsedRealtime() + initialRemainMs;
+        watchdogRunning = true;
 
-        tickRunnable = new Runnable() {
-            @Override
-            public void run() {
-                long remainMs = targetEndAt - System.currentTimeMillis();
-                if (remainMs <= 80L) {
+        watchdogThread = new Thread(() -> {
+            while (watchdogRunning && activeSessionToken == sessionToken) {
+                long remainElapsed = targetElapsed - SystemClock.elapsedRealtime();
+                long remainWall = targetEndAt - System.currentTimeMillis();
+                long remain = Math.min(remainElapsed, remainWall);
+                if (remain <= 40L) {
+                    // 精确到点：先停静音保活流，再触发闹钟声道响铃 + 强震 + 亮屏弹窗
+                    stopSilentKeepAliveTrack();
                     releaseTimerWakeLock();
                     RestAlarmReceiver.fireFinishAlert(
                             getApplicationContext(),
                             targetEndAt,
-                            targetTotalSec,
-                            targetLabel
+                            totalSec,
+                            label
                     );
                     stopSelf();
                     return;
                 }
-                long nextDelay = Math.min(1000L, remainMs);
-                handler.postDelayed(this, Math.max(50L, nextDelay));
+                try {
+                    Thread.sleep(Math.min(250L, Math.max(25L, remain)));
+                } catch (InterruptedException ie) {
+                    if (!watchdogRunning || activeSessionToken != sessionToken) {
+                        return;
+                    }
+                }
             }
-        };
-        handler.post(tickRunnable);
+        }, "roseonly-rest-watchdog");
+        watchdogThread.setPriority(Thread.MAX_PRIORITY);
+        watchdogThread.start();
     }
 
-    private Notification buildOngoingNotification(long endAt, int totalSec, String label) {
+    private synchronized void stopWatchdogThread() {
+        watchdogRunning = false;
+        activeSessionToken++;
+        if (watchdogThread != null) {
+            watchdogThread.interrupt();
+            watchdogThread = null;
+        }
+    }
+
+    private Notification buildOngoingNotification(long endAt, long remainMs, int totalSec, String label) {
         PendingIntent openIntent = RestAlarmReceiver.buildOpenWorkoutPendingIntent(
                 this,
                 ONGOING_NOTIFICATION_ID
@@ -204,6 +297,8 @@ public class RestTimerService extends Service {
                 .setWhen(endAt)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
+                // 到点自动过期销毁，从根源上杜绝通知中心停留并显示 -00:03 等负数
+                .setTimeoutAfter(Math.max(1500L, remainMs + 800L))
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -239,10 +334,8 @@ public class RestTimerService extends Service {
 
     @Override
     public void onDestroy() {
-        if (tickRunnable != null) {
-            handler.removeCallbacks(tickRunnable);
-            tickRunnable = null;
-        }
+        stopWatchdogThread();
+        stopSilentKeepAliveTrack();
         releaseTimerWakeLock();
         super.onDestroy();
     }

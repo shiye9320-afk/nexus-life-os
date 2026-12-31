@@ -10,7 +10,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.media.ToneGenerator;
@@ -332,20 +334,27 @@ public class RestAlarmReceiver extends BroadcastReceiver {
     }
 
     /**
-     * 主动使用闹钟声道（USAGE_ALARM）播放短促清脆的结束提示音：
-     * 即使国产手机系统将 App 通知默认折叠或关闭横幅声音，到点依然能直接听见清晰响铃。
+     * 主动使用闹钟声道（USAGE_ALARM）通过纯原生 AudioTrack 合成播放清脆三连健身房和弦提示音：
+     * - 不依赖手机系统铃声 URI、不受通知渠道静音/折叠影响、连蓝牙耳机同样清晰可闻；
+     * - 仅在播放失败时平滑降级到系统 Ringtone / ToneGenerator。
      */
     private static void playNativeAlarmSound(Context appContext) {
         try {
             AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
             if (am != null && am.getStreamVolume(AudioManager.STREAM_ALARM) <= 0) {
-                // 尊重用户把闹钟音量完全拉成 0 的静音习惯，只震动不强行调大系统音量
+                // 尊重用户把闹钟音量完全拉成 0 的习惯，此时仅靠三段强震和横幅提醒
                 return;
             }
         } catch (Throwable ignored) {
             // 继续尝试播放
         }
 
+        // 1. 首选：纯 PCM 合成清脆三连升调和弦（880Hz → 1175Hz → 1568Hz，重复 2 轮共约 1.85 秒）
+        if (playSynthesizedAlarmChime()) {
+            return;
+        }
+
+        // 2. 降级：系统铃声
         try {
             Uri uri = resolveAlertSoundUri();
             if (uri != null) {
@@ -374,7 +383,7 @@ public class RestAlarmReceiver extends BroadcastReceiver {
             // 降级为内置蜂鸣三连音
         }
 
-        // 兜底：使用 Android 原生 ToneGenerator 在闹钟声道发出清脆三连滴声
+        // 3. 兜底：使用 Android 原生 ToneGenerator 在闹钟声道发出清脆双滴声
         try {
             ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
             Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -395,6 +404,76 @@ public class RestAlarmReceiver extends BroadcastReceiver {
             }, 1300L);
         } catch (Throwable ignored) {
             // 忽略设备无音频输出能力
+        }
+    }
+
+    /** 用纯 Java PCM 合成两轮清脆三连响铃（USAGE_ALARM 闹钟声道）并在独立线程播完自动释放 */
+    private static boolean playSynthesizedAlarmChime() {
+        try {
+            final int sampleRate = 22050;
+            final double totalSec = 1.85;
+            final int totalSamples = (int) (sampleRate * totalSec);
+            final short[] pcm = new short[totalSamples];
+
+            // 两轮清脆升调提示音：叮(880Hz)-叮(1175Hz)-叮(1568Hz)
+            final double[] starts = new double[]{0.00, 0.19, 0.38, 0.92, 1.11, 1.30};
+            final double[] freqs = new double[]{880.0, 1174.66, 1567.98, 880.0, 1174.66, 1567.98};
+            final double[] durs = new double[]{0.15, 0.15, 0.34, 0.15, 0.15, 0.42};
+
+            for (int n = 0; n < starts.length; n++) {
+                int sIdx = (int) (starts[n] * sampleRate);
+                int len = (int) (durs[n] * sampleRate);
+                double f = freqs[n];
+                for (int i = 0; i < len && (sIdx + i) < totalSamples; i++) {
+                    double t = (double) i / sampleRate;
+                    double progress = (double) i / len;
+                    // 快速起音 + 自然指数衰减（防止爆音且清脆悦耳）
+                    double attack = Math.min(1.0, i / (sampleRate * 0.008));
+                    double decay = Math.exp(-progress * 3.2);
+                    double env = attack * decay;
+                    double wave = Math.sin(2.0 * Math.PI * f * t) * 0.72
+                            + Math.sin(2.0 * Math.PI * (f * 2.0) * t) * 0.18;
+                    int val = (int) Math.round(pcm[sIdx + i] + wave * env * 27000.0);
+                    if (val > Short.MAX_VALUE) val = Short.MAX_VALUE;
+                    if (val < Short.MIN_VALUE) val = Short.MIN_VALUE;
+                    pcm[sIdx + i] = (short) val;
+                }
+            }
+
+            final AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build())
+                    .setBufferSizeInBytes(totalSamples * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+
+            track.write(pcm, 0, totalSamples);
+            track.play();
+
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                try {
+                    if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.stop();
+                    }
+                } catch (Throwable ignored) {
+                    // 忽略
+                }
+                try {
+                    track.release();
+                } catch (Throwable ignored) {
+                    // 忽略
+                }
+            }, 2200L);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
