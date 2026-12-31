@@ -106,16 +106,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const cycleTheme = () => {
-    triggerHaptic('tap');
-    const order: ResolvedTheme[] = ['paper', 'matcha', 'dark'];
-    const next = order[(order.indexOf(resolved) + 1) % order.length];
-    const r = applyTheme(next);
-    setResolved(r);
-    const meta = SKIN_CYCLE.find((s) => s.id === next);
-    showToast(`主题已切至「${meta?.label ?? next}」`, 'info');
-  };
-
   const selectTheme = (skin: ThemePreference) => {
     triggerHaptic('tap');
     const r = applyTheme(skin);
@@ -123,9 +113,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     const meta = SKIN_CYCLE.find((s) => s.id === skin);
     showToast(`主题已切至「${meta?.label ?? skin}」`, 'info');
   };
-
-  const activeSkinMeta = SKIN_CYCLE.find((s) => s.id === resolved) ?? SKIN_CYCLE[0];
-  const ActiveSkinIcon = activeSkinMeta.Icon;
 
   return (
     <div className="min-h-screen w-full lg:flex">
@@ -278,13 +265,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </span>
         </button>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => openAuthModal(isLoggedIn ? 'manage' : 'login')}
             aria-label={isLoggedIn ? '账号与切换' : '账号登录或注册'}
             title={isLoggedIn ? `当前账号：${authSession.user?.nickname}` : '当前为游客模式，点击登录或注册'}
-            className="nb-btn h-[34px] max-w-[106px] px-2 text-[11.5px]"
+            className="nb-btn h-[34px] max-w-[136px] px-2.5 text-[11.5px]"
             style={{
               background: isLoggedIn ? 'var(--surface)' : '#1a56ff',
               color: isLoggedIn ? 'var(--text)' : '#ffffff',
@@ -301,18 +288,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             <span className="truncate font-black">
               {isLoggedIn ? authSession.user?.nickname : '登录'}
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={cycleTheme}
-            aria-label="切换主题"
-            title={`当前：${activeSkinMeta.label}，点击切换`}
-            className="nb-btn h-[34px] px-2 font-mono-index text-[11.5px]"
-            style={{ background: 'var(--surface)', color: 'var(--text)' }}
-          >
-            <ActiveSkinIcon size={13} strokeWidth={2.5} />
-            <span>{activeSkinMeta.short}</span>
           </button>
 
           <button
