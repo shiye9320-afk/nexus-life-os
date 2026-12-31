@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面添加列表与初始态使用的静态包豪斯波浪水位矢量图 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="54dp"
+    android:height="52dp"
+    android:viewportWidth="54"
+    android:viewportHeight="52">
+    <!-- 纯白背景 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M0,0 L54,0 L54,52 L0,52 Z" />
+    <!-- 右侧刻度线 -->
+    <path
+        android:strokeColor="#380A0A0A"
+        android:strokeWidth="1.2"
+        android:pathData="M45,14 L52,14 M43,26 L52,26 M45,38 L52,38" />
+    <!-- 后层反相波浪 -->
+    <path
+        android:fillColor="#331A56FF"
+        android:pathData="M0,31 Q13.5,36 27,31 T54,31 L54,52 L0,52 Z" />
+    <!-- 前层主波浪水体 -->
+    <path
+        android:fillColor="#551A56FF"
+        android:pathData="M0,29 Q13.5,23 27,29 T54,29 L54,52 L0,52 Z" />
+    <!-- 锐利电光蓝主波浪水位线 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1A56FF"
+        android:strokeWidth="2.2"
+        android:pathData="M0,29 Q13.5,23 27,29 T54,29" />
+    <!-- 包豪斯粗黑边框 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0A0A0A"
+        android:strokeWidth="3.5"
+        android:pathData="M1.75,1.75 L52.25,1.75 L52.25,50.25 L1.75,50.25 Z" />
+</vector>

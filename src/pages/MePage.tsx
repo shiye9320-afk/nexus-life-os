@@ -765,14 +765,49 @@ export const MePage: React.FC = () => {
                     <div className="mt-1.5 truncate font-bold text-[#0a0a0a]">点击直达今日时间轴</div>
                   </div>
                   <div className="border-2 border-black bg-[#f4f4f0] p-2">
-                    <div className="flex items-center justify-between font-mono-index font-black">
-                      <span>
-                        {water14.filter((w) => w.date === today).reduce((s, w) => s + w.amount, 0)} ml
-                      </span>
-                      <span className="text-[#1a56ff]">+250</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono-index text-[12.5px] font-black leading-none">
+                          {water14.filter((w) => w.date === today).reduce((s, w) => s + w.amount, 0)} ml
+                        </div>
+                        <div className="mt-1 font-mono-index text-[9.5px] font-black text-[#1a56ff]">
+                          水位{' '}
+                          {Math.min(
+                            100,
+                            Math.round(
+                              (water14
+                                .filter((w) => w.date === today)
+                                .reduce((s, w) => s + w.amount, 0) /
+                                Math.max(1, activeTargets.waterGoalMl)) *
+                                100,
+                            ),
+                          )}
+                          %
+                        </div>
+                      </div>
+                      <svg
+                        viewBox="0 0 54 52"
+                        className="h-9 w-9 shrink-0 border-2 border-black bg-white"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M0,31 Q13.5,36 27,31 T54,31 L54,52 L0,52 Z"
+                          fill="rgba(26,86,255,0.22)"
+                        />
+                        <path
+                          d="M0,29 Q13.5,23 27,29 T54,29 L54,52 L0,52 Z"
+                          fill="rgba(26,86,255,0.34)"
+                        />
+                        <path
+                          d="M0,29 Q13.5,23 27,29 T54,29"
+                          fill="none"
+                          stroke="#1A56FF"
+                          strokeWidth="2.8"
+                        />
+                      </svg>
                     </div>
                     <div className="mt-1.5 border border-black bg-[#1a56ff] py-0.5 text-center text-[10px] font-black text-white">
-                      桌面直点喝水
+                      +250ml 喝水
                     </div>
                   </div>
                 </div>
