@@ -4,4 +4,8 @@
     <string name="title_activity_main">Roseonly💐</string>
     <string name="package_name">com.roseonly.lifeos</string>
     <string name="custom_url_scheme">com.roseonly.lifeos</string>
+    <string name="widget_4x2_label">Roseonly💐 自律面板 (4×2)</string>
+    <string name="widget_4x2_desc">今日任务、连击、一键3分复盘与桌面免开App喝水</string>
+    <string name="widget_2x2_label">Roseonly💐 速点卡 (2×2)</string>
+    <string name="widget_2x2_desc">小巧桌面卡：任务、复盘状态与一键+250ml喝水</string>
 </resources>

@@ -23,7 +23,20 @@ import {
   Target,
   Cpu,
   Database,
+  BellRing,
+  LayoutGrid,
+  Settings,
 } from 'lucide-react';
+import {
+  DEFAULT_REVIEW_TIMES,
+  formatNextReminderText,
+  getReviewReminderConfig,
+  requestPinHomeWidget,
+  saveReviewReminderConfig,
+  sendTestReviewReminder,
+  type ReviewReminderConfig,
+} from '../lib/widgetBridge';
+import { openRestNotificationSettings } from '../lib/restTimer';
 import {
   AI_PROVIDER_PRESETS,
   clearAllData,
@@ -59,7 +72,7 @@ import { FineBarWaveChart } from '../components/FineBarWaveChart';
 import { StreakFlameCard } from '../components/StreakFlameCard';
 import { showToast } from '../lib/toast';
 
-type DrawerKey = 'none' | 'analytics' | 'theme' | 'targets' | 'ai' | 'data';
+type DrawerKey = 'none' | 'widget' | 'reviewNudge' | 'analytics' | 'theme' | 'targets' | 'ai' | 'data';
 
 /** 格式化环比微章文本与语义方向 */
 function formatDelta(
@@ -124,9 +137,28 @@ export const MePage: React.FC = () => {
   const [testingAi, setTestingAi] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [authSession, setAuthSession] = useState<AuthSession>(() => getAuthSession());
+  const [reviewCfg, setReviewCfg] = useState<ReviewReminderConfig>({
+    enabled: true,
+    times: [...DEFAULT_REVIEW_TIMES],
+    nextAlarmAt: 0,
+    notificationsEnabled: false,
+    isNative: false,
+  });
+  const [reviewTimeDrafts, setReviewTimeDrafts] = useState<string[]>([...DEFAULT_REVIEW_TIMES]);
+  const [savingReviewCfg, setSavingReviewCfg] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeAuthSession((next) => setAuthSession(next)), []);
+  useEffect(() => {
+    getReviewReminderConfig()
+      .then((cfg) => {
+        setReviewCfg(cfg);
+        const padded = [...cfg.times];
+        while (padded.length < 3) padded.push(DEFAULT_REVIEW_TIMES[padded.length] ?? '22:30');
+        setReviewTimeDrafts(padded.slice(0, 3));
+      })
+      .catch(() => undefined);
+  }, []);
   const isLoggedIn = authSession.mode === 'user' && authSession.user !== null;
   const accountBadge = getAccountBadgeMeta(authSession.user);
 
@@ -412,6 +444,65 @@ export const MePage: React.FC = () => {
     }
   };
 
+  const handlePinWidget = async (size: '4x2' | '2x2') => {
+    const res = await requestPinHomeWidget(size);
+    if (res === 'pinned') {
+      showToast(`已发起添加 ${size} 桌面小组件，请在系统弹窗确认 ✓`);
+    } else if (res === 'manual') {
+      showToast(`请回到手机桌面长按空白处 → 添加小组件 → 搜索 Roseonly💐 (${size})`, 'info');
+    } else {
+      showToast('桌面小组件仅支持安卓 APK 版，请安装最新版 Roseonly💐 安装包', 'info');
+    }
+  };
+
+  const handleToggleReviewNudge = async () => {
+    setSavingReviewCfg(true);
+    try {
+      const nextEnabled = !reviewCfg.enabled;
+      const saved = await saveReviewReminderConfig(nextEnabled, reviewTimeDrafts);
+      setReviewCfg(saved);
+      showToast(
+        nextEnabled
+          ? `每日未复盘多次提醒已开启（${saved.times.join(' / ')}）✓`
+          : '已关闭每日未复盘提醒',
+        'info',
+      );
+    } finally {
+      setSavingReviewCfg(false);
+    }
+  };
+
+  const handleSaveReviewTimes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingReviewCfg(true);
+    try {
+      const saved = await saveReviewReminderConfig(reviewCfg.enabled, reviewTimeDrafts);
+      setReviewCfg(saved);
+      const padded = [...saved.times];
+      while (padded.length < 3) padded.push(DEFAULT_REVIEW_TIMES[padded.length] ?? '22:30');
+      setReviewTimeDrafts(padded.slice(0, 3));
+      showToast(
+        saved.isNative
+          ? `已重排每日未复盘提醒：${saved.times.join(' · ')}（写完复盘自动停推）`
+          : `已保存提醒时刻：${saved.times.join(' · ')}`,
+      );
+    } finally {
+      setSavingReviewCfg(false);
+    }
+  };
+
+  const handleTestReviewNudge = async () => {
+    const res = await sendTestReviewReminder();
+    if (res.ok && res.notificationsEnabled) {
+      showToast('已发出测试催促消息，请查看手机通知栏 ✓');
+    } else if (reviewCfg.isNative && !res.notificationsEnabled) {
+      showToast('请先开启通知权限，否则系统会拦截提醒弹窗', 'err');
+      await openRestNotificationSettings();
+    } else {
+      showToast('请在手机设置中允许 Roseonly💐 发送通知', 'err');
+    }
+  };
+
   const themeSummary =
     themePref === 'system'
       ? '跟随系统'
@@ -588,6 +679,211 @@ export const MePage: React.FC = () => {
 
       {/* 4. 默认隐藏的折叠设置与详情抽屉列表（清爽单行，点开即用） */}
       <section className="nb-box overflow-hidden p-0">
+        {/* 4.0A 手机桌面小组件（4×2 全能面板 + 2×2 迷你速点卡） */}
+        <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
+          <button
+            type="button"
+            onClick={() => toggleDrawer('widget')}
+            aria-expanded={openDrawer === 'widget'}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1a56ff]"
+            style={{
+              background: openDrawer === 'widget' ? '#ffe600' : 'var(--surface)',
+              color: openDrawer === 'widget' ? '#0a0a0a' : 'var(--text)',
+            }}
+          >
+            <span className="flex items-center gap-2.5 text-[14px] font-black">
+              <LayoutGrid size={16} strokeWidth={2.5} />
+              手机桌面小组件
+            </span>
+            <span className="flex items-center gap-1.5 font-mono-index text-[11.5px] font-bold opacity-75">
+              <span>4×2 · 2×2</span>
+              {openDrawer === 'widget' ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </span>
+          </button>
+
+          {openDrawer === 'widget' && (
+            <div
+              className="space-y-3 border-t-2 p-4"
+              style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
+            >
+              {/* 浅色包豪斯 4×2 预览示意 */}
+              <div
+                className="border-[2.5px] border-black bg-white p-3 text-black"
+                style={{ boxShadow: '4px 4px 0 #0a0a0a' }}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11.5px] font-black">
+                  <span>Roseonly💐</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="border border-black bg-[#ffe600] px-1.5 py-0.5 text-[10px]">
+                      🔥 {streakDays}天
+                    </span>
+                    <span className="bg-black px-1.5 py-0.5 text-[10px] text-[#ffe600]">
+                      3分复盘 →
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="border-2 border-black bg-[#f4f4f0] p-2">
+                    <div className="flex items-center justify-between font-black">
+                      <span className="bg-[#ff2e2e] px-1 text-[9.5px] text-white">任务</span>
+                      <span className="font-mono-index">
+                        {tasks14.filter((t) => t.date === today && t.done).length}/
+                        {tasks14.filter((t) => t.date === today).length}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 truncate font-bold text-[#0a0a0a]">点击直达今日时间轴</div>
+                  </div>
+                  <div className="border-2 border-black bg-[#f4f4f0] p-2">
+                    <div className="flex items-center justify-between font-mono-index font-black">
+                      <span>
+                        {water14.filter((w) => w.date === today).reduce((s, w) => s + w.amount, 0)} ml
+                      </span>
+                      <span className="text-[#1a56ff]">+250</span>
+                    </div>
+                    <div className="mt-1.5 border border-black bg-[#1a56ff] py-0.5 text-center text-[10px] font-black text-white">
+                      桌面直点喝水
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePinWidget('4x2')}
+                  className="nb-btn bg-[#1a56ff] py-2 text-[12px] text-white"
+                >
+                  添加 4×2 全能面板
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePinWidget('2x2')}
+                  className="nb-btn bg-[#ffe600] py-2 text-[12px] text-black"
+                >
+                  添加 2×2 速点卡
+                </button>
+              </div>
+              <p className="text-[11px] font-bold leading-relaxed" style={{ color: 'var(--muted)' }}>
+                也可在手机桌面长按空白处 → 添加小组件/原子组件 → 搜索「Roseonly💐」自由摆放；桌面直接点「+250ml 喝水」无需打开 App，下次进 App 自动同步入账。
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* 4.0B 每日未复盘多次主动提醒 */}
+        <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
+          <button
+            type="button"
+            onClick={() => toggleDrawer('reviewNudge')}
+            aria-expanded={openDrawer === 'reviewNudge'}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1a56ff]"
+            style={{
+              background: openDrawer === 'reviewNudge' ? '#ffe600' : 'var(--surface)',
+              color: openDrawer === 'reviewNudge' ? '#0a0a0a' : 'var(--text)',
+            }}
+          >
+            <span className="flex items-center gap-2.5 text-[14px] font-black">
+              <BellRing size={16} strokeWidth={2.5} />
+              每日复盘多次提醒
+            </span>
+            <span className="flex items-center gap-1.5 font-mono-index text-[11.5px] font-bold opacity-75">
+              <span>{reviewCfg.enabled ? reviewCfg.times.join('·') : '已关闭'}</span>
+              {openDrawer === 'reviewNudge' ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </span>
+          </button>
+
+          {openDrawer === 'reviewNudge' && (
+            <form
+              onSubmit={handleSaveReviewTimes}
+              className="space-y-3 border-t-2 p-4"
+              style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
+            >
+              <div
+                className="flex items-center justify-between gap-3 border-2 px-3 py-2.5"
+                style={{ borderColor: 'var(--border-ink)', background: 'var(--surface)' }}
+              >
+                <div>
+                  <div className="text-[12.5px] font-black">未复盘时主动发消息催促</div>
+                  <div className="text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
+                    写完今日复盘后自动停推，绝不多打扰
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={reviewCfg.enabled}
+                  disabled={savingReviewCfg}
+                  onClick={handleToggleReviewNudge}
+                  className="relative h-7 w-12 shrink-0 cursor-pointer border-2 border-[var(--border-ink)] transition-colors"
+                  style={{ background: reviewCfg.enabled ? '#1a56ff' : 'var(--surface-2)' }}
+                >
+                  <span
+                    className="absolute top-0.5 block h-5 w-5 border border-black bg-[#ffe600] transition-transform duration-200"
+                    style={{
+                      transform: reviewCfg.enabled ? 'translateX(22px)' : 'translateX(2px)',
+                    }}
+                  />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {['第 1 次温和', '第 2 次催促', '第 3 次睡前'].map((label, idx) => (
+                  <div key={label}>
+                    <label className="mb-1 block text-[11px] font-black">{label}</label>
+                    <input
+                      type="time"
+                      value={reviewTimeDrafts[idx] ?? DEFAULT_REVIEW_TIMES[idx]}
+                      onChange={(e) => {
+                        const next = [...reviewTimeDrafts];
+                        next[idx] = e.target.value;
+                        setReviewTimeDrafts(next);
+                      }}
+                      className="nb-input font-mono-index !px-2 !py-1.5 !text-[12.5px]"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {reviewCfg.isNative && reviewCfg.enabled && reviewCfg.nextAlarmAt > 0 && (
+                <div
+                  className="border-2 px-3 py-2 font-mono-index text-[11.5px] font-bold"
+                  style={{ borderColor: 'var(--border-ink)', background: 'var(--surface)' }}
+                >
+                  下次自动提醒：{formatNextReminderText(reviewCfg.nextAlarmAt)}（通知支持「20 分钟后再提醒」）
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={savingReviewCfg}
+                  className="nb-btn flex-1 bg-[#ffe600] py-2 text-[12px] text-black"
+                >
+                  保存提醒时刻
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestReviewNudge}
+                  className="nb-btn bg-[#1a56ff] px-3 py-2 text-[12px] text-white"
+                >
+                  测试发一条
+                </button>
+                {reviewCfg.isNative && (
+                  <button
+                    type="button"
+                    onClick={() => openRestNotificationSettings()}
+                    className="nb-btn px-2.5 py-2 text-[12px]"
+                    style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                    title="打开系统通知权限设置"
+                  >
+                    <Settings size={14} />
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </div>
+
         {/* 4.1 详细数据曲线与 7 日指标 */}
         <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
           <button

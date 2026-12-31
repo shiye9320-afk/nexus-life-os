@@ -50,6 +50,50 @@
         <receiver
             android:name=".RestAlarmReceiver"
             android:exported="false" />
+
+        <!-- 每日未复盘智能多次催促提醒接收器（默认 21:00/22:00/23:00，写完即止） -->
+        <receiver
+            android:name=".ReviewReminderReceiver"
+            android:exported="false" />
+
+        <!-- 开机/覆盖升级后自动恢复每日复盘提醒链与桌面小组件 -->
+        <receiver
+            android:name=".BootCompletedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 4×2 浅色包豪斯全能自律桌面小组件 -->
+        <receiver
+            android:name=".RoseonlyWidget4x2Provider"
+            android:exported="true"
+            android:label="@string/widget_4x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.roseonly.lifeos.action.WIDGET_ADD_WATER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_roseonly_4x2_info" />
+        </receiver>
+
+        <!-- 2×2 浅色包豪斯迷你速点桌面小组件 -->
+        <receiver
+            android:name=".RoseonlyWidget2x2Provider"
+            android:exported="true"
+            android:label="@string/widget_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_roseonly_2x2_info" />
+        </receiver>
     </application>
 
     <!-- Permissions -->
