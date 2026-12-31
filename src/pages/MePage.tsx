@@ -26,7 +26,14 @@ import {
   BellRing,
   LayoutGrid,
   Settings,
+  ArrowUpCircle,
 } from 'lucide-react';
+import {
+  APP_WEB_VERSION,
+  checkAppUpdate,
+  getCurrentAppInfo,
+  triggerUpdatePrompt,
+} from '../lib/appUpdater';
 import {
   DEFAULT_REVIEW_TIMES,
   formatNextReminderText,
@@ -146,10 +153,15 @@ export const MePage: React.FC = () => {
   });
   const [reviewTimeDrafts, setReviewTimeDrafts] = useState<string[]>([...DEFAULT_REVIEW_TIMES]);
   const [savingReviewCfg, setSavingReviewCfg] = useState(false);
+  const [appVersionLabel, setAppVersionLabel] = useState(APP_WEB_VERSION);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeAuthSession((next) => setAuthSession(next)), []);
   useEffect(() => {
+    getCurrentAppInfo()
+      .then((info) => setAppVersionLabel(info.versionName))
+      .catch(() => undefined);
     getReviewReminderConfig()
       .then((cfg) => {
         setReviewCfg(cfg);
@@ -488,6 +500,25 @@ export const MePage: React.FC = () => {
       );
     } finally {
       setSavingReviewCfg(false);
+    }
+  };
+
+  const handleCheckUpdateNow = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await checkAppUpdate();
+      if (!res.ok) {
+        showToast(`检查更新失败：${res.error || '请检查网络连接'}`, 'err');
+        return;
+      }
+      if (res.hasUpdate) {
+        triggerUpdatePrompt(res);
+      } else {
+        showToast(`当前已是最新版本 v${res.localVersionName} ✓`);
+      }
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -1257,7 +1288,7 @@ export const MePage: React.FC = () => {
         </div>
 
         {/* 4.5 数据备份与清理 */}
-        <div>
+        <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
           <button
             type="button"
             onClick={() => toggleDrawer('data')}
@@ -1355,6 +1386,33 @@ export const MePage: React.FC = () => {
               )}
             </div>
           )}
+        </div>
+
+        {/* 4.6 检查新版本（支持一键下载覆盖安装） */}
+        <div>
+          <button
+            type="button"
+            onClick={handleCheckUpdateNow}
+            disabled={checkingUpdate}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1a56ff]"
+            style={{
+              background: 'var(--surface)',
+              color: 'var(--text)',
+            }}
+          >
+            <span className="flex items-center gap-2.5 text-[14px] font-black">
+              {checkingUpdate ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <ArrowUpCircle size={16} strokeWidth={2.5} />
+              )}
+              检查版本更新
+            </span>
+            <span className="flex items-center gap-1.5 font-mono-index text-[11.5px] font-bold opacity-75">
+              <span>{checkingUpdate ? '正在检查...' : `v${appVersionLabel}`}</span>
+              <ChevronRight size={16} />
+            </span>
+          </button>
         </div>
       </section>
     </div>

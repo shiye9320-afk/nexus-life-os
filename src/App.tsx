@@ -5,6 +5,7 @@ import { App as CapApp } from '@capacitor/app';
 import { AppShell } from './components/AppShell';
 import { AuthModal } from './components/AuthModal';
 import { ToastHost } from './components/ToastHost';
+import { UpdateModal } from './components/UpdateModal';
 import { WidgetSyncBridge } from './components/WidgetSyncBridge';
 import { TodayPage } from './pages/TodayPage';
 import { PlanPage } from './pages/PlanPage';
@@ -112,6 +113,7 @@ export const App: React.FC = () => {
         session={session}
         onClose={() => setAuthModalOpen(false)}
       />
+      <UpdateModal />
       <ToastHost />
     </HashRouter>
   );

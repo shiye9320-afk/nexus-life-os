@@ -23,12 +23,16 @@ import {
   getGuestRecordCount,
   listLocalAccounts,
   loginAccount,
+  reclaimOrphanAccountDatabase,
   registerAccount,
+  resetLocalAccountPassword,
+  scanOrphanAccountDatabases,
   switchToGuestMode,
   updateCurrentAccountProfile,
   type AccountAccent,
   type AuthModalInitialTab,
   type AuthSession,
+  type OrphanAccountDbInfo,
   type PublicAccountInfo,
 } from '../lib/auth';
 import { showToast } from '../lib/toast';
@@ -75,17 +79,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
   const [newPwd2, setNewPwd2] = useState('');
   const [deletePwd, setDeletePwd] = useState('');
 
-  // 游客清场二次确认
+  // 游客清场二次确认 + 忘记密码/孤儿库找回
   const [confirmClearGuest, setConfirmClearGuest] = useState(false);
+  const [showForgotPwd, setShowForgotPwd] = useState(false);
+  const [resetTargetId, setResetTargetId] = useState('');
+  const [resetNewPwd, setResetNewPwd] = useState('');
+  const [orphanDbs, setOrphanDbs] = useState<OrphanAccountDbInfo[]>([]);
+  const [reclaimDbName, setReclaimDbName] = useState('');
+  const [reclaimUser, setReclaimUser] = useState('');
+  const [reclaimPwd, setReclaimPwd] = useState('');
 
   useEffect(() => {
     if (!open) return;
     const resolvedTab: AuthModalInitialTab =
       initialTab === 'manage' && session.mode !== 'user' ? 'login' : initialTab;
     setTab(resolvedTab);
-    setAccounts(listLocalAccounts());
+    const localList = listLocalAccounts();
+    setAccounts(localList);
     setManageSection('none');
     setConfirmClearGuest(false);
+    setShowForgotPwd(false);
+    setResetTargetId(localList[0]?.id ?? '');
+    setResetNewPwd('');
+    setReclaimDbName('');
+    setReclaimUser('');
+    setReclaimPwd('');
     setLoginPwd('');
     setRegPwd('');
     setRegPwd2('');
@@ -98,6 +116,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
       setEditNick(session.user.nickname);
       setEditAccent(session.user.accentColor);
     }
+
+    scanOrphanAccountDatabases()
+      .then((list) => setOrphanDbs(list))
+      .catch(() => setOrphanDbs([]));
 
     if (session.mode === 'guest') {
       getGuestRecordCount()
@@ -259,6 +281,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
     }
   };
 
+  const handleResetLocalPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !resetTargetId) return;
+    setBusy(true);
+    try {
+      const next = await resetLocalAccountPassword(resetTargetId, resetNewPwd);
+      showToast(`已重设密码并登录「${next.user?.nickname}」，全部数据完好保留 ✓`);
+      onClose();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '重设密码失败', 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReclaimOrphan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !reclaimDbName) return;
+    setBusy(true);
+    try {
+      const next = await reclaimOrphanAccountDatabase({
+        dbName: reclaimDbName,
+        username: reclaimUser,
+        password: reclaimPwd,
+      });
+      showToast(`历史数据已找回并绑定至「${next.user?.nickname}」✓`);
+      onClose();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '找回数据失败', 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 sm:items-center sm:p-4"
@@ -395,6 +451,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
                             {b.initial}
                           </span>
                           <span>{acc.nickname}</span>
+                          {acc.nickname !== acc.username && (
+                            <span className="font-mono-index text-[10px] opacity-65">
+                              @{acc.username}
+                            </span>
+                          )}
                           {isCurrent && (
                             <span className="bg-[#0a0a0a] px-1 py-0.5 text-[9.5px] text-[#ffe600]">
                               当前
@@ -409,19 +470,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
 
               <form onSubmit={handleLogin} className="space-y-3">
                 <div>
-                  <label className="mb-1 block text-[12px] font-black">账号名</label>
+                  <label className="mb-1 block text-[12px] font-black">账号名 / 昵称</label>
                   <input
                     type="text"
                     value={loginUser}
                     onChange={(e) => setLoginUser(e.target.value)}
-                    placeholder="输入你注册时的账号名"
+                    placeholder="输入登录账号名或展示昵称"
                     className="nb-input"
                     autoComplete="username"
                     required
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[12px] font-black">密码</label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-[12px] font-black">密码</label>
+                    {accounts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowForgotPwd((v) => !v)}
+                        className="cursor-pointer text-[11px] font-black text-[#1a56ff] underline"
+                      >
+                        {showForgotPwd ? '收起重设' : '忘记密码？本机重设'}
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
                     <input
                       type={showLoginPwd ? 'text' : 'password'}
@@ -453,6 +525,97 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
                   {busy ? '正在切换独立空间...' : '登录并进入专属空间'}
                 </button>
               </form>
+
+              {/* 本机自助重设密码面板（防遗忘密码锁死本机数据） */}
+              {showForgotPwd && accounts.length > 0 && (
+                <form
+                  onSubmit={handleResetLocalPassword}
+                  className="space-y-2.5 border-[2.5px] border-black bg-[#ffe600] p-3 text-black"
+                >
+                  <div className="text-[12px] font-black">
+                    本机重设密码（不删任何打卡数据）
+                  </div>
+                  <select
+                    value={resetTargetId}
+                    onChange={(e) => setResetTargetId(e.target.value)}
+                    className="nb-input !bg-white !text-black"
+                  >
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.nickname}（@{acc.username}）
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="password"
+                    value={resetNewPwd}
+                    onChange={(e) => setResetNewPwd(e.target.value)}
+                    placeholder="设置新密码（至少 4 位）"
+                    className="nb-input !bg-white !text-black"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="nb-btn w-full bg-[#0a0a0a] py-2 text-[12px] text-[#ffe600]"
+                  >
+                    重设密码并直接登录
+                  </button>
+                </form>
+              )}
+
+              {/* 自动扫描到的本机孤儿独立账号库一键找回 */}
+              {orphanDbs.length > 0 && (
+                <div className="space-y-2 border-[2.5px] border-black bg-[#ffe600] p-3 text-black">
+                  <div className="text-[12px] font-black">
+                    检测到本机有 {orphanDbs.length} 份历史账号数据可一键找回
+                  </div>
+                  {orphanDbs.map((od) => (
+                    <div
+                      key={od.dbName}
+                      className="flex items-center justify-between gap-2 border-2 border-black bg-white px-2.5 py-1.5 text-[11.5px]"
+                    >
+                      <span className="truncate font-bold">
+                        历史空间（约 {od.recordCount} 条记录）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReclaimDbName(od.dbName)}
+                        className="cursor-pointer border-2 border-black bg-[#1a56ff] px-2 py-0.5 font-black text-white"
+                      >
+                        认领找回
+                      </button>
+                    </div>
+                  ))}
+                  {reclaimDbName && (
+                    <form onSubmit={handleReclaimOrphan} className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        value={reclaimUser}
+                        onChange={(e) => setReclaimUser(e.target.value)}
+                        placeholder="为找回的数据设一个新账号名"
+                        className="nb-input !bg-white !text-black"
+                        required
+                      />
+                      <input
+                        type="password"
+                        value={reclaimPwd}
+                        onChange={(e) => setReclaimPwd(e.target.value)}
+                        placeholder="设置新密码（至少 4 位）"
+                        className="nb-input !bg-white !text-black"
+                        required
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="nb-btn w-full bg-[#0a0a0a] py-2 text-[12px] text-[#ffe600]"
+                      >
+                        确认绑定并立即登录
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
 
               {/* 底部游客入口与隔离说明 */}
               <div

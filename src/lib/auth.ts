@@ -363,22 +363,40 @@ export async function registerAccount(params: RegisterParams): Promise<{
   return { session: emitSession(true), migratedCount };
 }
 
-/** 密码登录本地独立账号并切换至其隔离库 */
+/** 密码登录本地独立账号并切换至其隔离库（同时兼容账号名或展示昵称登录） */
 export async function loginAccount(usernameRaw: string, password: string): Promise<AuthSession> {
-  const username = normalizeUsername(usernameRaw);
-  if (!username) throw new Error('请输入账号名');
+  const input = normalizeUsername(usernameRaw);
+  if (!input) throw new Error('请输入账号名或昵称');
   if (!password) throw new Error('请输入登录密码');
 
   const accounts = readAccountsRaw();
-  const idx = accounts.findIndex((a) => a.username.toLowerCase() === username.toLowerCase());
+  const lower = input.toLowerCase();
+  let idx = accounts.findIndex((a) => a.username.toLowerCase() === lower);
   if (idx < 0) {
-    throw new Error(`未找到账号「${username}」，请先注册`);
+    // 兼容用户输入注册时填写的「展示昵称」登录
+    const byNick = accounts
+      .map((a, i) => ({ a, i }))
+      .filter(({ a }) => a.nickname.toLowerCase() === lower);
+    if (byNick.length === 1) {
+      idx = byNick[0].i;
+    } else if (byNick.length > 1) {
+      throw new Error(`存在多个同名昵称「${input}」，请直接点击上方账号芯片或输入登录账号名`);
+    }
+  }
+  if (idx < 0) {
+    throw new Error(`未找到账号「${input}」，请先注册或点击下方找回`);
   }
 
   const target = accounts[idx];
   const calcHash = await hashPassword(password, target.passwordSalt);
-  if (calcHash !== target.passwordHash) {
-    throw new Error('密码错误，请重新输入');
+  let matched = calcHash === target.passwordHash;
+  if (!matched && password !== password.trim()) {
+    // 兼容手机输入法误在密码末尾自动加空格
+    const trimmedHash = await hashPassword(password.trim(), target.passwordSalt);
+    matched = trimmedHash === target.passwordHash;
+  }
+  if (!matched) {
+    throw new Error('密码错误；若忘记密码可点击下方「本机重设密码」');
   }
 
   const updated: LocalUserAccount = {
@@ -396,6 +414,123 @@ export async function loginAccount(usernameRaw: string, password: string): Promi
     userId: updated.id,
     user: toPublicInfo(updated),
     dbName: updated.dbName,
+    sessionRevision: currentSession.sessionRevision,
+  };
+  return emitSession(true);
+}
+
+/** 本机自助重设指定已有账号密码并立即登录（数据零丢失，专为纯本机单机账号防遗忘设计） */
+export async function resetLocalAccountPassword(
+  accountId: string,
+  newPassword: string,
+): Promise<AuthSession> {
+  if (!newPassword || newPassword.length < 4) {
+    throw new Error('新密码至少需要 4 位字符');
+  }
+  const accounts = readAccountsRaw();
+  const idx = accounts.findIndex((a) => a.id === accountId);
+  if (idx < 0) {
+    throw new Error('未找到该本机账号');
+  }
+
+  const nextSalt = randomHex(12);
+  const nextHash = await hashPassword(newPassword, nextSalt);
+  const updated: LocalUserAccount = {
+    ...accounts[idx],
+    passwordSalt: nextSalt,
+    passwordHash: nextHash,
+    lastLoginAt: new Date().toISOString(),
+  };
+  accounts[idx] = updated;
+  writeAccountsRaw(accounts);
+  persistSessionMeta('user', updated.id, updated.dbName);
+
+  await switchActiveDatabase(updated.dbName);
+
+  currentSession = {
+    mode: 'user',
+    userId: updated.id,
+    user: toPublicInfo(updated),
+    dbName: updated.dbName,
+    sessionRevision: currentSession.sessionRevision,
+  };
+  return emitSession(true);
+}
+
+export interface OrphanAccountDbInfo {
+  dbName: string;
+  recordCount: number;
+}
+
+/** 扫描手机本地 IndexedDB 中未被账号表收录的孤儿独立账号库（用于一键找回历史账号数据） */
+export async function scanOrphanAccountDatabases(): Promise<OrphanAccountDbInfo[]> {
+  try {
+    if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') {
+      return [];
+    }
+    const dbs = await indexedDB.databases();
+    const knownNames = new Set(readAccountsRaw().map((a) => a.dbName));
+    const orphans: OrphanAccountDbInfo[] = [];
+
+    for (const info of dbs) {
+      const name = info?.name || '';
+      if (name.startsWith('nexus-life-os__u_') && !knownNames.has(name)) {
+        const recordCount = await countDatabaseRecords(name).catch(() => 0);
+        orphans.push({ dbName: name, recordCount });
+      }
+    }
+    return orphans.sort((a, b) => b.recordCount - a.recordCount);
+  } catch {
+    return [];
+  }
+}
+
+/** 将本机残留的独立账号数据库重新绑定回账号表并立刻登录 */
+export async function reclaimOrphanAccountDatabase(params: {
+  dbName: string;
+  username: string;
+  password: string;
+  nickname?: string;
+}): Promise<AuthSession> {
+  const username = normalizeUsername(params.username);
+  const nameErr = validateUsername(username);
+  if (nameErr) throw new Error(nameErr);
+  if (!params.password || params.password.length < 4) {
+    throw new Error('新密码至少需要 4 位字符');
+  }
+
+  const accounts = readAccountsRaw();
+  if (accounts.some((a) => a.username.toLowerCase() === username.toLowerCase())) {
+    throw new Error(`账号名「${username}」已被占用，请换一个`);
+  }
+
+  const id = params.dbName.replace(/^nexus-life-os__u_/, '') || `${Date.now().toString(36)}${randomHex(3)}`;
+  const salt = randomHex(12);
+  const passwordHash = await hashPassword(params.password, salt);
+  const nowIso = new Date().toISOString();
+  const nickname = (params.nickname?.trim() || username).slice(0, 18);
+
+  const recovered: LocalUserAccount = {
+    id,
+    username,
+    nickname,
+    accentColor: '#ffe600',
+    passwordSalt: salt,
+    passwordHash,
+    dbName: params.dbName,
+    createdAt: nowIso,
+    lastLoginAt: nowIso,
+  };
+
+  writeAccountsRaw([...accounts, recovered]);
+  persistSessionMeta('user', recovered.id, recovered.dbName);
+  await switchActiveDatabase(recovered.dbName);
+
+  currentSession = {
+    mode: 'user',
+    userId: recovered.id,
+    user: toPublicInfo(recovered),
+    dbName: recovered.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
   return emitSession(true);
