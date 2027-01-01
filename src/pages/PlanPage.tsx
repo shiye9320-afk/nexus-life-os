@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Sparkles,
@@ -12,16 +13,26 @@ import {
   CornerDownRight,
   Calendar,
   Clock,
+  ClipboardPaste,
 } from 'lucide-react';
 import { db } from '../lib/db';
 import { generatePlanDraft, type PlannedTaskDraft } from '../lib/ai';
 import { formatZhDate, shiftDateKey, toDateKey, uid } from '../lib/date';
-import type { GoalItem, TaskPriority } from '../types/models';
+import type { GoalItem, TaskCategory, TaskPriority } from '../types/models';
 import { triggerHaptic } from '../lib/haptics';
 import { showToast } from '../lib/toast';
+import {
+  classifyTaskText,
+  extractSlotSortKey,
+  looksLikeBulkPlanText,
+  nextTaskCategory,
+  TASK_CATEGORY_META,
+  TASK_CATEGORY_ORDER,
+} from '../lib/planImporter';
+import { AiPlanImportModal } from '../components/AiPlanImportModal';
 
 const PRIORITY_META: Record<TaskPriority, { label: string; bg: string; ink: string }> = {
-  high: { label: '核心', bg: '#ff2e2e', ink: '#ffffff' },
+  high: { label: '必做', bg: '#ff2e2e', ink: '#ffffff' },
   mid: { label: '常规', bg: '#1a56ff', ink: '#ffffff' },
   low: { label: '弹性', bg: '#ffe600', ink: '#0a0a0a' },
 };
@@ -37,6 +48,7 @@ const WEEK_HEADERS = ['一', '二', '三', '四', '五', '六', '日'];
 
 /** 计划与长期目标页（方案 A 瑞士网格点阵月历 + AI 自动空档排程 + 长期目标里程碑） */
 export const PlanPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const today = toDateKey();
   const [dateKey, setDateKey] = useState(today);
   const [showCalendar, setShowCalendar] = useState(true);
@@ -47,8 +59,13 @@ export const PlanPage: React.FC = () => {
 
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('mid');
+  const [categoryDraft, setCategoryDraft] = useState<TaskCategory | 'auto'>('auto');
   const [timeSlot, setTimeSlot] = useState('');
   const [goalId, setGoalId] = useState('');
+  const [activeCatFilter, setActiveCatFilter] = useState<TaskCategory | 'all'>('all');
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importInitText, setImportInitText] = useState('');
 
   const [showAi, setShowAi] = useState(false);
   const [aiInput, setAiInput] = useState('');
@@ -61,6 +78,15 @@ export const PlanPage: React.FC = () => {
   const [gCat, setGCat] = useState<GoalItem['category']>('study');
   const [gDeadline, setGDeadline] = useState('');
   const [milestoneInputs, setMilestoneInputs] = useState<Record<string, string>>({});
+
+  // 支持从 ⌘ 快捷指令直达一键导入弹窗
+  useEffect(() => {
+    if (searchParams.get('import') === '1') {
+      setImportInitText('');
+      setImportOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const { monthStart, monthEnd, calendarCells } = useMemo(() => {
     const { year, month } = calMonth;
@@ -117,19 +143,78 @@ export const PlanPage: React.FC = () => {
     });
   };
 
+  const sortedTasks = useMemo(() => {
+    return [...tasks].sort((a, b) => {
+      const sa = extractSlotSortKey(a.timeSlot);
+      const sb = extractSlotSortKey(b.timeSlot);
+      if (sa !== sb) return sa.localeCompare(sb);
+      return a.order - b.order;
+    });
+  }, [tasks]);
+
+  const catCountMap = useMemo(() => {
+    const counts: Record<TaskCategory, number> = {
+      core: 0,
+      growth: 0,
+      fitness: 0,
+      diet: 0,
+      life: 0,
+      review: 0,
+    };
+    for (const t of sortedTasks) {
+      const cat = t.category ?? classifyTaskText(t.title).category;
+      counts[cat] += 1;
+    }
+    return counts;
+  }, [sortedTasks]);
+
+  const filteredTasks = useMemo(() => {
+    if (activeCatFilter === 'all') return sortedTasks;
+    return sortedTasks.filter(
+      (t) => (t.category ?? classifyTaskText(t.title).category) === activeCatFilter,
+    );
+  }, [sortedTasks, activeCatFilter]);
+
   const doneCount = tasks.filter((t) => t.done).length;
   const undoneCount = tasks.length - doneCount;
 
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    const raw = title.trim();
+    if (!raw) return;
+
+    // 防误粘：如果用户把一整段多条 AI 计划直接贴进了单行输入框，自动唤起一键导入归类
+    if (looksLikeBulkPlanText(raw)) {
+      setImportInitText(raw);
+      setImportOpen(true);
+      setTitle('');
+      triggerHaptic('check');
+      showToast('已识别为整段 AI 计划，已为你自动拆解归类', 'info');
+      return;
+    }
+
+    // 支持单行快捷写「07:30 大声朗读」自动拆出时间
+    let cleanTitle = raw;
+    let cleanSlot = timeSlot.trim();
+    if (!cleanSlot) {
+      const m = raw.match(/^(\d{1,2})[:：](\d{2})\s+(.+)$/);
+      if (m) {
+        cleanSlot = `${m[1].padStart(2, '0')}:${m[2]}`;
+        cleanTitle = m[3].trim();
+      }
+    }
+
+    const inferred = classifyTaskText(cleanTitle);
+    const finalCat: TaskCategory = categoryDraft === 'auto' ? inferred.category : categoryDraft;
+
     await db.tasks.add({
       id: uid('task'),
       date: dateKey,
-      title: title.trim(),
+      title: cleanTitle,
       done: false,
       priority,
-      timeSlot: timeSlot.trim() || undefined,
+      category: finalCat,
+      timeSlot: cleanSlot || undefined,
       goalId: goalId || undefined,
       order: tasks.length,
       createdAt: new Date().toISOString(),
@@ -137,7 +222,18 @@ export const PlanPage: React.FC = () => {
     setTitle('');
     setTimeSlot('');
     triggerHaptic('check');
-    showToast('任务已添加');
+    showToast(`已归入「${TASK_CATEGORY_META[finalCat].short}」并添加`);
+  };
+
+  const handleTitlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    if (looksLikeBulkPlanText(pasted)) {
+      e.preventDefault();
+      setImportInitText(pasted);
+      setImportOpen(true);
+      triggerHaptic('check');
+      showToast('检测到整段 AI 计划，已自动切入智能归类导入', 'info');
+    }
   };
 
   const handleMoveUndoneTomorrow = async () => {
@@ -185,6 +281,7 @@ export const PlanPage: React.FC = () => {
         date: dateKey,
         title: d.title,
         priority: d.priority,
+        category: classifyTaskText(d.title).category,
         timeSlot: d.timeSlot,
         done: false,
         order: startOrder + idx,
@@ -194,7 +291,8 @@ export const PlanPage: React.FC = () => {
     setDrafts(null);
     setAiInput('');
     setShowAi(false);
-    showToast(`已写入 ${drafts.length} 条计划`);
+    triggerHaptic('celebrate');
+    showToast(`已写入 ${drafts.length} 条已归类计划`);
   };
 
   const handleAddGoal = async (e: React.FormEvent) => {
@@ -435,22 +533,76 @@ export const PlanPage: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-7">
-          {/* AI 自动避冲突空档排程卡 */}
-          <section className="nb-box p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-display text-[18px] font-black">AI 空档智能排程</div>
-              <button
-                type="button"
-                onClick={() => setShowAi((v) => !v)}
-                className="nb-btn bg-[#ffe600] px-3.5 py-2 font-mono-index text-[12px] text-black"
-              >
-                <Sparkles size={13} strokeWidth={2.8} />
-                <span>{showAi ? '收起' : '一键排程'}</span>
-              </button>
+          {/* 包豪斯黑底高对比「AI 计划中心」：一键粘贴归类 + AI 空档排程 */}
+          <section className="nb-box overflow-hidden">
+            <div
+              className="border-b-[3px] bg-[#0a0a0a] p-4 text-white sm:p-5"
+              style={{ borderColor: 'var(--border-ink)' }}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="border-2 border-white bg-[#ffe600] px-1.5 py-0.5 font-mono-index text-[10px] font-black text-black">
+                      AI WORKBENCH
+                    </span>
+                    <span className="font-mono-index text-[10.5px] font-bold text-white/65">
+                      0.05s 自动拆解 6 色归类
+                    </span>
+                  </div>
+                  <div className="font-display text-[20px] font-black leading-tight text-white">
+                    粘贴 AI 计划 · 一键归类排程
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setImportInitText('');
+                      setImportOpen(true);
+                    }}
+                    className="nb-btn !border-white !shadow-[3px_3px_0_#ffffff] bg-[#ffe600] px-3.5 py-2 font-mono-index text-[12px] text-black"
+                  >
+                    <ClipboardPaste size={14} strokeWidth={2.8} />
+                    <span>粘贴 AI 计划</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('tap');
+                      setShowAi((v) => !v);
+                    }}
+                    className="nb-btn !border-white !shadow-[3px_3px_0_#1a56ff] bg-[#1a56ff] px-3 py-2 font-mono-index text-[12px] text-white"
+                  >
+                    <Sparkles size={13} strokeWidth={2.8} />
+                    <span>{showAi ? '收起空档' : '空档排程'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 6 色包豪斯归类色带图例 */}
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {TASK_CATEGORY_ORDER.map((cid) => {
+                  const meta = TASK_CATEGORY_META[cid];
+                  return (
+                    <span
+                      key={cid}
+                      className="inline-flex items-center gap-1 border border-white/40 px-1.5 py-0.5 font-mono-index text-[10px] font-black"
+                      style={{ background: meta.bg, color: meta.ink }}
+                    >
+                      {meta.short}
+                    </span>
+                  );
+                })}
+                <span className="ml-auto self-center font-mono-index text-[10px] font-bold text-white/60">
+                  支持直接粘贴整段日程
+                </span>
+              </div>
             </div>
 
             {showAi && (
-              <div className="mt-4 space-y-3">
+              <div className="space-y-3 p-4 sm:p-5">
                 <textarea
                   rows={3}
                   value={aiInput}
@@ -552,13 +704,14 @@ export const PlanPage: React.FC = () => {
               )}
             </div>
 
-            <form onSubmit={handleAddTask} className="space-y-2.5 pb-4">
+            <form onSubmit={handleAddTask} className="space-y-3 pb-4">
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="输入具体可执行的任务…"
+                  onPaste={handleTitlePaste}
+                  placeholder="输入任务（或直接粘贴一整段 AI 计划自动拆解）…"
                   className="nb-input flex-1"
                   required
                 />
@@ -569,53 +722,199 @@ export const PlanPage: React.FC = () => {
                   +添加
                 </button>
               </div>
+
+              {/* 包豪斯硬边机械分段器：彻底告别系统原生白底下拉弹窗 */}
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                  className="nb-input !w-auto !py-1.5 !text-[12px]"
-                  aria-label="优先级"
+                <div
+                  className="inline-flex border-2"
+                  style={{ borderColor: 'var(--border-ink)', background: 'var(--surface)' }}
+                  role="group"
+                  aria-label="任务优先级"
                 >
-                  <option value="high">核心优先</option>
-                  <option value="mid">常规事项</option>
-                  <option value="low">弹性事项</option>
-                </select>
+                  {(['high', 'mid', 'low'] as TaskPriority[]).map((pKey, idx) => {
+                    const pm = PRIORITY_META[pKey];
+                    const active = priority === pKey;
+                    return (
+                      <button
+                        key={pKey}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setPriority(pKey);
+                        }}
+                        className="cursor-pointer px-2.5 py-1.5 font-mono-index text-[11.5px] font-black transition-colors"
+                        style={{
+                          background: active ? pm.bg : 'var(--surface)',
+                          color: active ? pm.ink : 'var(--text)',
+                          borderRight: idx < 2 ? '2px solid var(--border-ink)' : 'none',
+                        }}
+                      >
+                        {pm.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <input
                   type="text"
                   value={timeSlot}
                   onChange={(e) => setTimeSlot(e.target.value)}
-                  placeholder="时间（如 14:30）"
-                  className="nb-input font-mono-index !w-[136px] !py-1.5 !text-[12px]"
+                  placeholder="时间 14:30"
+                  className="nb-input font-mono-index !w-[112px] !py-1.5 !text-[12px]"
                 />
-                {activeGoals.length > 0 && (
-                  <select
-                    value={goalId}
-                    onChange={(e) => setGoalId(e.target.value)}
-                    className="nb-input !w-auto max-w-[165px] !py-1.5 !text-[12px]"
-                    aria-label="关联长期目标"
-                  >
-                    <option value="">不关联目标</option>
-                    {activeGoals.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        🎯 {g.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
+
+              {/* 分类快速选择（默认「智能自动」根据内容归类，单行紧凑排布不落单） */}
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setCategoryDraft('auto');
+                  }}
+                  className="cursor-pointer border-2 px-1.5 py-0.5 font-mono-index text-[10.5px] font-black transition-all"
+                  style={{
+                    borderColor: 'var(--border-ink)',
+                    background: categoryDraft === 'auto' ? '#0a0a0a' : 'var(--surface)',
+                    color: categoryDraft === 'auto' ? '#ffe600' : 'var(--muted)',
+                  }}
+                >
+                  ✦自动
+                </button>
+                {TASK_CATEGORY_ORDER.map((cid) => {
+                  const meta = TASK_CATEGORY_META[cid];
+                  const active = categoryDraft === cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setCategoryDraft(active ? 'auto' : cid);
+                      }}
+                      className="cursor-pointer border-2 px-1.5 py-0.5 font-mono-index text-[10.5px] font-black transition-all"
+                      style={{
+                        borderColor: 'var(--border-ink)',
+                        background: active ? meta.bg : 'var(--surface)',
+                        color: active ? meta.ink : 'var(--text)',
+                        boxShadow: active ? '2px 2px 0 var(--border-ink)' : 'none',
+                      }}
+                    >
+                      {meta.short}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 关联长期目标（包豪斯硬边胶囊选择，0 原生 select） */}
+              {activeGoals.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono-index text-[10.5px] font-bold" style={{ color: 'var(--muted)' }}>
+                    关联目标:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setGoalId('')}
+                    className="cursor-pointer border-2 px-2 py-0.5 text-[11px] font-bold"
+                    style={{
+                      borderColor: 'var(--border-ink)',
+                      background: goalId === '' ? '#0a0a0a' : 'var(--surface)',
+                      color: goalId === '' ? '#ffffff' : 'var(--muted)',
+                    }}
+                  >
+                    不关联
+                  </button>
+                  {activeGoals.map((g) => {
+                    const active = goalId === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setGoalId(active ? '' : g.id);
+                        }}
+                        className="max-w-[160px] cursor-pointer truncate border-2 px-2 py-0.5 text-[11px] font-black"
+                        style={{
+                          borderColor: 'var(--border-ink)',
+                          background: active ? '#1a56ff' : 'var(--surface)',
+                          color: active ? '#ffffff' : 'var(--text)',
+                        }}
+                      >
+                        🎯 {g.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </form>
+
+            {/* 6 色分类筛选条 */}
+            {tasks.length > 0 && (
+              <div
+                className="mb-3.5 flex flex-wrap items-center gap-1.5 border-y-2 py-2.5"
+                style={{ borderColor: 'var(--border-ink)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setActiveCatFilter('all');
+                  }}
+                  className="cursor-pointer border-2 px-2 py-0.5 font-mono-index text-[11px] font-black"
+                  style={{
+                    borderColor: 'var(--border-ink)',
+                    background: activeCatFilter === 'all' ? '#0a0a0a' : 'var(--surface)',
+                    color: activeCatFilter === 'all' ? '#ffe600' : 'var(--text)',
+                  }}
+                >
+                  全部 {tasks.length}
+                </button>
+                {TASK_CATEGORY_ORDER.map((cid) => {
+                  const cnt = catCountMap[cid];
+                  if (cnt === 0) return null;
+                  const meta = TASK_CATEGORY_META[cid];
+                  const active = activeCatFilter === cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('tap');
+                        setActiveCatFilter(active ? 'all' : cid);
+                      }}
+                      className="cursor-pointer border-2 px-2 py-0.5 font-mono-index text-[11px] font-black transition-transform active:scale-95"
+                      style={{
+                        borderColor: 'var(--border-ink)',
+                        background: active ? meta.bg : 'var(--surface)',
+                        color: active ? meta.ink : 'var(--text)',
+                        boxShadow: active ? '2px 2px 0 var(--border-ink)' : 'none',
+                      }}
+                    >
+                      <span
+                        className="mr-1 inline-block h-2 w-2 border border-black"
+                        style={{ background: meta.bg }}
+                      />
+                      {meta.short} {cnt}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {tasks.length === 0 ? (
               <div
                 className="border-2 border-dashed py-10 text-center text-[13px] font-semibold"
                 style={{ borderColor: 'var(--border-ink)', color: 'var(--muted)' }}
               >
-                这一天还是空白画布，添加 1~3 件真正想推动的事吧。
+                这一天还是空白画布，点击上方「粘贴 AI 计划」一键铺满全天，或手动添加任务。
               </div>
             ) : (
               <ul className="space-y-2.5">
-                {tasks.map((t) => {
+                {filteredTasks.map((t) => {
                   const pm = PRIORITY_META[t.priority];
+                  const catId = t.category ?? classifyTaskText(t.title).category;
+                  const catMeta = TASK_CATEGORY_META[catId];
                   const linkedGoal = goals.find((g) => g.id === t.goalId);
                   return (
                     <li
@@ -623,11 +922,16 @@ export const PlanPage: React.FC = () => {
                       className="nb-box-sm flex items-center gap-3 px-3.5 py-3 transition-all"
                       style={{
                         background: t.done ? 'var(--surface-2)' : 'var(--surface)',
+                        borderLeftWidth: '6px',
+                        borderLeftColor: t.done ? 'var(--muted)' : catMeta.stripe,
                       }}
                     >
                       <button
                         type="button"
-                        onClick={() => db.tasks.update(t.id, { done: !t.done })}
+                        onClick={() => {
+                          triggerHaptic(!t.done ? 'check' : 'tap');
+                          db.tasks.update(t.id, { done: !t.done });
+                        }}
                         className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center border-2 transition-all"
                         style={{
                           borderColor: 'var(--border-ink)',
@@ -650,12 +954,6 @@ export const PlanPage: React.FC = () => {
                           {t.title}
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span
-                            className="border-2 border-[var(--border-ink)] px-1.5 py-0.5 font-mono-index text-[10px] font-black"
-                            style={{ background: pm.bg, color: pm.ink }}
-                          >
-                            {pm.label}
-                          </span>
                           {t.timeSlot && (
                             <span
                               className="font-mono-index inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-black"
@@ -668,6 +966,29 @@ export const PlanPage: React.FC = () => {
                               {t.timeSlot}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextCat = nextTaskCategory(catId);
+                              triggerHaptic('tap');
+                              db.tasks.update(t.id, { category: nextCat });
+                              showToast(`已切换分类至「${TASK_CATEGORY_META[nextCat].label}」`, 'info');
+                            }}
+                            title="点击原地切换分类"
+                            className="cursor-pointer border-2 border-[var(--border-ink)] px-1.5 py-0.5 font-mono-index text-[10px] font-black transition-transform active:scale-95"
+                            style={{ background: catMeta.bg, color: catMeta.ink }}
+                          >
+                            {catMeta.short}
+                          </button>
+                          <span
+                            className="border border-[var(--border-ink)] px-1.5 py-0.5 font-mono-index text-[9.5px] font-black"
+                            style={{
+                              background: t.priority === 'high' ? pm.bg : 'var(--surface-2)',
+                              color: t.priority === 'high' ? pm.ink : 'var(--muted)',
+                            }}
+                          >
+                            {pm.label}
+                          </span>
                           {linkedGoal && (
                             <span className="font-bold text-[#1a56ff]">🎯 {linkedGoal.title}</span>
                           )}
@@ -676,7 +997,10 @@ export const PlanPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => db.tasks.delete(t.id)}
+                        onClick={() => {
+                          triggerHaptic('warn');
+                          db.tasks.delete(t.id);
+                        }}
                         className="p-1.5 opacity-45 transition-opacity hover:opacity-100"
                         style={{ color: 'var(--muted)' }}
                         aria-label="删除任务"
@@ -719,25 +1043,38 @@ export const PlanPage: React.FC = () => {
                 className="nb-input"
                 required
               />
-              <div className="flex gap-2">
-                <select
-                  value={gCat}
-                  onChange={(e) => setGCat(e.target.value as GoalItem['category'])}
-                  className="nb-input flex-1 !py-2 !text-[12.5px]"
-                >
-                  {Object.entries(GOAL_CAT_LABEL).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={gDeadline}
-                  onChange={(e) => setGDeadline(e.target.value)}
-                  className="nb-input flex-1 !py-2 !text-[12.5px]"
-                />
+              <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="长期目标分类">
+                {(Object.entries(GOAL_CAT_LABEL) as Array<[GoalItem['category'], string]>).map(
+                  ([k, v]) => {
+                    const active = gCat === k;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setGCat(k);
+                        }}
+                        className="cursor-pointer border-2 py-1.5 font-mono-index text-[11.5px] font-black transition-all"
+                        style={{
+                          borderColor: 'var(--border-ink)',
+                          background: active ? '#ffe600' : 'var(--surface)',
+                          color: active ? '#0a0a0a' : 'var(--text)',
+                          boxShadow: active ? '2px 2px 0 var(--border-ink)' : 'none',
+                        }}
+                      >
+                        {v}
+                      </button>
+                    );
+                  },
+                )}
               </div>
+              <input
+                type="date"
+                value={gDeadline}
+                onChange={(e) => setGDeadline(e.target.value)}
+                className="nb-input !py-2 !text-[12.5px]"
+              />
               <button type="submit" className="nb-btn w-full bg-[#1a56ff] py-2 text-[13px] text-white">
                 创建长期目标
               </button>
@@ -862,6 +1199,20 @@ export const PlanPage: React.FC = () => {
           )}
         </section>
       </div>
+      {/* 包豪斯 AI 计划一键粘贴导入与归类预览弹窗 */}
+      <AiPlanImportModal
+        open={importOpen}
+        defaultDateKey={dateKey}
+        initialText={importInitText}
+        onClose={() => {
+          setImportOpen(false);
+          setImportInitText('');
+        }}
+        onImported={(importedDate) => {
+          selectDateAndSyncMonth(importedDate);
+          setActiveCatFilter('all');
+        }}
+      />
     </div>
   );
 };

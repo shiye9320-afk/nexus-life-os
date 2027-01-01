@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, Droplets, MoonStar, Flame, Sparkles, Sun, Grid3X3, Moon, ArrowRight } from 'lucide-react';
+import { X, Droplets, MoonStar, Flame, Sparkles, Sun, Grid3X3, Moon, ArrowRight, ClipboardPaste } from 'lucide-react';
 import { db } from '../lib/db';
 import { nowTimeStr, toDateKey, uid } from '../lib/date';
 import { applyTheme } from '../lib/theme';
@@ -102,6 +102,17 @@ export const CommandSheet: React.FC<CommandSheetProps> = ({ open, onClose }) => 
       run: () => {
         onClose();
         navigate('/discipline?tab=workout');
+      },
+    },
+    {
+      label: '粘贴导入 AI 计划（自动 6 色归类）',
+      hint: 'IMPORT',
+      Icon: ClipboardPaste,
+      badgeBg: '#ffe600',
+      badgeInk: '#0a0a0a',
+      run: () => {
+        onClose();
+        navigate('/plan?import=1');
       },
     },
     {

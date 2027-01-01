@@ -5,6 +5,9 @@ export type LightSkin = 'paper' | 'matcha';
 
 export type TaskPriority = 'high' | 'mid' | 'low';
 
+/** 任务智能归类（6 色包豪斯标签体系） */
+export type TaskCategory = 'core' | 'growth' | 'fitness' | 'diet' | 'life' | 'review';
+
 export interface TaskItem {
   id: string;
   /** YYYY-MM-DD 本地日期 */
@@ -12,6 +15,8 @@ export interface TaskItem {
   title: string;
   done: boolean;
   priority: TaskPriority;
+  /** 可选自动/手动归类标签 */
+  category?: TaskCategory;
   timeSlot?: string;
   goalId?: string;
   order: number;

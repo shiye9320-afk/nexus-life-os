@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Check, Plus, Trash2, RotateCcw, ArrowRight } from 'lucide-react';
+import { Check, Plus, Trash2, RotateCcw, ArrowRight, ClipboardPaste } from 'lucide-react';
 import { db, DEFAULT_TARGETS } from '../lib/db';
 import {
   daysUntil,
@@ -20,6 +20,12 @@ import { WaterWaveFill } from '../components/WaterWaveFill';
 import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
 import { triggerHaptic } from '../lib/haptics';
 import { showToast } from '../lib/toast';
+import {
+  classifyTaskText,
+  looksLikeBulkPlanText,
+  TASK_CATEGORY_META,
+} from '../lib/planImporter';
+import { AiPlanImportModal } from '../components/AiPlanImportModal';
 
 /** 从 timeSlot 提取标准 HH:mm 排序键（无时间排在末尾） */
 function extractStartTime(slot?: string): string {
@@ -70,6 +76,10 @@ export const TodayPage: React.FC = () => {
   const [cdTitle, setCdTitle] = useState('');
   const [cdDate, setCdDate] = useState('');
   const [cdEmoji, setCdEmoji] = useState('🎯');
+
+  // 一键粘贴 AI 计划弹窗
+  const [importOpen, setImportOpen] = useState(false);
+  const [importInitText, setImportInitText] = useState('');
 
   // 每秒真实走动的实时时钟
   useEffect(() => {
@@ -282,15 +292,25 @@ export const TodayPage: React.FC = () => {
     e.preventDefault();
     const title = newTitle.trim();
     if (!title) return;
+    if (looksLikeBulkPlanText(title)) {
+      setImportInitText(title);
+      setImportOpen(true);
+      setNewTitle('');
+      triggerHaptic('check');
+      showToast('已识别为整段 AI 计划，已为你自动拆解归类', 'info');
+      return;
+    }
     const rawT = newTime.trim();
     const validTime = /^\d{1,2}:\d{2}$/.test(rawT) ? rawT.padStart(5, '0') : undefined;
+    const inferred = classifyTaskText(title);
     await db.tasks.add({
       id: uid('task'),
       date: selectedDate,
       title,
       timeSlot: validTime,
       done: false,
-      priority: 'mid',
+      priority: inferred.priority,
+      category: inferred.category,
       order: rawTasks.length,
       createdAt: new Date().toISOString(),
     });
@@ -651,6 +671,18 @@ export const TodayPage: React.FC = () => {
                   撤杯水
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('tap');
+                  setImportInitText('');
+                  setImportOpen(true);
+                }}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-2 border-[var(--border-ink)] bg-[#ffe600] px-2 py-1 font-mono-index text-[10px] font-black text-black"
+              >
+                <ClipboardPaste size={10} strokeWidth={2.8} />
+                导入计划
+              </button>
               <Link
                 to="/plan"
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-2 border-[var(--border-ink)] bg-[#1a56ff] px-2.5 py-1 font-mono-index text-[10px] font-black text-white"
@@ -759,6 +791,18 @@ export const TodayPage: React.FC = () => {
                           </span>
                         </div>
 
+                        {t.category && !isActiveRow && (
+                          <span
+                            className="shrink-0 border border-[var(--border-ink)] px-1 py-0.5 font-mono-index text-[9px] font-black leading-none"
+                            style={{
+                              background: t.done ? 'var(--surface-2)' : TASK_CATEGORY_META[t.category].bg,
+                              color: t.done ? 'var(--muted)' : TASK_CATEGORY_META[t.category].ink,
+                            }}
+                          >
+                            {TASK_CATEGORY_META[t.category].short}
+                          </span>
+                        )}
+
                         {isActiveRow && (
                           <span className="shrink-0 border-2 border-black bg-[#ffe600] px-1.5 py-0.5 font-mono-index text-[9.5px] font-black text-black">
                             NOW
@@ -803,7 +847,17 @@ export const TodayPage: React.FC = () => {
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder={`输入${dayShortLabel}该时段任务…`}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    if (looksLikeBulkPlanText(pasted)) {
+                      e.preventDefault();
+                      setImportInitText(pasted);
+                      setImportOpen(true);
+                      triggerHaptic('check');
+                      showToast('检测到整段 AI 计划，已自动切入智能归类导入', 'info');
+                    }
+                  }}
+                  placeholder={`输入${dayShortLabel}任务（或粘整段 AI 计划）…`}
                   aria-label="任务内容"
                   className="nb-input min-w-0 flex-1 !px-2.5 !py-1.5 !text-[13px]"
                 />
@@ -838,25 +892,36 @@ export const TodayPage: React.FC = () => {
               className="mb-4 space-y-2.5 border-2 p-3"
               style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
             >
-              <div className="flex gap-2">
-                <select
-                  value={cdEmoji}
-                  onChange={(e) => setCdEmoji(e.target.value)}
-                  className="nb-input !w-[64px] !px-2 text-center"
-                  aria-label="选择图标"
-                >
-                  {['🎯', '🎓', '✈️', '🎂', '🏆', '💼', '💪'].map((em) => (
-                    <option key={em} value={em}>
-                      {em}
-                    </option>
-                  ))}
-                </select>
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="选择图标">
+                  {['🎯', '🎓', '✈️', '🎂', '🏆', '💼', '💪'].map((em) => {
+                    const active = cdEmoji === em;
+                    return (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('tap');
+                          setCdEmoji(em);
+                        }}
+                        className="grid h-8 w-8 cursor-pointer place-items-center border-2 text-[15px] transition-transform active:scale-95"
+                        style={{
+                          borderColor: 'var(--border-ink)',
+                          background: active ? '#ffe600' : 'var(--surface)',
+                          boxShadow: active ? '2px 2px 0 var(--border-ink)' : 'none',
+                        }}
+                      >
+                        {em}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
                   type="text"
                   value={cdTitle}
                   onChange={(e) => setCdTitle(e.target.value)}
                   placeholder="事件名（如：雅思考试 / 毕业）"
-                  className="nb-input flex-1"
+                  className="nb-input"
                   required
                 />
               </div>
@@ -921,6 +986,18 @@ export const TodayPage: React.FC = () => {
           )}
         </section>
       </div>
+      <AiPlanImportModal
+        open={importOpen}
+        defaultDateKey={selectedDate}
+        initialText={importInitText}
+        onClose={() => {
+          setImportOpen(false);
+          setImportInitText('');
+        }}
+        onImported={(importedDate) => {
+          setSelectedDate(importedDate);
+        }}
+      />
     </div>
   );
 };
