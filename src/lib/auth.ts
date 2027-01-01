@@ -63,6 +63,81 @@ type ModalOpenListener = (tab: AuthModalInitialTab) => void;
 const authListeners = new Set<AuthListener>();
 const modalListeners = new Set<ModalOpenListener>();
 
+/** 由 cloudSync 模块在初始化时注册，解耦 auth 与 cloudSync 避免循环依赖 */
+let cloudHooks: {
+  isConfigured: () => boolean;
+  pullAccountsCatalog: () => Promise<number>;
+  syncAfterAuthChange: (mode: 'login' | 'register' | 'profile') => Promise<void>;
+} | null = null;
+
+export function registerCloudAuthHooks(hooks: {
+  isConfigured: () => boolean;
+  pullAccountsCatalog: () => Promise<number>;
+  syncAfterAuthChange: (mode: 'login' | 'register' | 'profile') => Promise<void>;
+}): void {
+  cloudHooks = hooks;
+}
+
+/** 供私人云同步模块读取完整本地账号记录（含加盐 SHA-256 摘要，无明文密码） */
+export function exportRawAccountsForCloud(): LocalUserAccount[] {
+  return readAccountsRaw();
+}
+
+/** 将云端私人库中的账号清单无损合并入本机账号表（支持跨设备登录与头像同步） */
+export function mergeCloudAccountsIntoLocal(cloudAccounts: LocalUserAccount[]): LocalUserAccount[] {
+  const local = readAccountsRaw();
+  const byId = new Map<string, LocalUserAccount>();
+  for (const acc of local) {
+    if (acc && acc.id && acc.username) byId.set(acc.id, acc);
+  }
+
+  for (const remote of cloudAccounts) {
+    if (!remote || !remote.id || !remote.username) continue;
+    const prev = byId.get(remote.id);
+    if (!prev) {
+      byId.set(remote.id, remote);
+      continue;
+    }
+    const remoteNewer = (remote.lastLoginAt || '') > (prev.lastLoginAt || '');
+    const merged: LocalUserAccount = remoteNewer
+      ? {
+          ...prev,
+          ...remote,
+          avatarDataUrl: remote.avatarDataUrl ?? prev.avatarDataUrl,
+        }
+      : {
+          ...remote,
+          ...prev,
+          avatarDataUrl: prev.avatarDataUrl ?? remote.avatarDataUrl,
+        };
+    byId.set(remote.id, merged);
+  }
+
+  const finalList = Array.from(byId.values());
+  writeAccountsRaw(finalList);
+
+  // 若当前登录账号在云端更新了昵称或自定义头像，立刻刷新本机顶部展示
+  if (currentSession.mode === 'user' && currentSession.userId) {
+    const refreshed = byId.get(currentSession.userId);
+    if (refreshed) {
+      const changed =
+        refreshed.nickname !== currentSession.user?.nickname ||
+        refreshed.accentColor !== currentSession.user?.accentColor ||
+        (refreshed.avatarDataUrl ?? null) !== currentSession.activeAvatarUrl;
+      if (changed) {
+        currentSession = {
+          ...currentSession,
+          user: toPublicInfo(refreshed),
+          activeAvatarUrl: refreshed.avatarDataUrl ?? null,
+        };
+        emitSession(false);
+      }
+    }
+  }
+
+  return finalList;
+}
+
 /** 生成随机十六进制串（兼容无 crypto.randomUUID 的老 WebView） */
 function randomHex(bytes = 8): string {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -404,31 +479,52 @@ export async function registerAccount(params: RegisterParams): Promise<{
     dbName: newAccount.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
-  return { session: emitSession(true), migratedCount };
+  const emitted = emitSession(true);
+  if (cloudHooks?.isConfigured()) {
+    cloudHooks.syncAfterAuthChange('register').catch(() => undefined);
+  }
+  return { session: emitted, migratedCount };
 }
 
-/** 密码登录本地独立账号并切换至其隔离库（同时兼容账号名或展示昵称登录） */
+/** 密码登录本地/私人云独立账号并切换至其隔离库（同时兼容账号名或展示昵称登录） */
 export async function loginAccount(usernameRaw: string, password: string): Promise<AuthSession> {
   const input = normalizeUsername(usernameRaw);
   if (!input) throw new Error('请输入账号名或昵称');
   if (!password) throw new Error('请输入登录密码');
 
-  const accounts = readAccountsRaw();
-  const lower = input.toLowerCase();
-  let idx = accounts.findIndex((a) => a.username.toLowerCase() === lower);
-  if (idx < 0) {
-    // 兼容用户输入注册时填写的「展示昵称」登录
-    const byNick = accounts
-      .map((a, i) => ({ a, i }))
-      .filter(({ a }) => a.nickname.toLowerCase() === lower);
-    if (byNick.length === 1) {
-      idx = byNick[0].i;
-    } else if (byNick.length > 1) {
-      throw new Error(`存在多个同名昵称「${input}」，请直接点击上方账号芯片或输入登录账号名`);
+  const findAccountIndex = (list: LocalUserAccount[]) => {
+    const lower = input.toLowerCase();
+    let i = list.findIndex((a) => a.username.toLowerCase() === lower);
+    if (i < 0) {
+      const byNick = list
+        .map((a, idx) => ({ a, idx }))
+        .filter(({ a }) => a.nickname.toLowerCase() === lower);
+      if (byNick.length === 1) {
+        i = byNick[0].idx;
+      } else if (byNick.length > 1) {
+        throw new Error(`存在多个同名昵称「${input}」，请直接点击上方账号芯片或输入登录账号名`);
+      }
     }
+    return i;
+  };
+
+  let accounts = readAccountsRaw();
+  let idx = findAccountIndex(accounts);
+
+  // 本机未找到该账号时，若已绑定私人云，自动从你的私有云库拉取手机上注册过的账号！
+  let pulledFromCloud = false;
+  if (idx < 0 && cloudHooks?.isConfigured()) {
+    await cloudHooks.pullAccountsCatalog();
+    accounts = readAccountsRaw();
+    idx = findAccountIndex(accounts);
+    pulledFromCloud = idx >= 0;
   }
+
   if (idx < 0) {
-    throw new Error(`未找到账号「${input}」，请先注册或点击下方找回`);
+    if (cloudHooks?.isConfigured()) {
+      throw new Error(`本机与私人云均未找到账号「${input}」，请先在手机同步至私人云或检查账号名`);
+    }
+    throw new Error(`本机未找到账号「${input}」；若是在手机注册的，请先点击上方「☁️ 连接我的私人云」同步后登录`);
   }
 
   const target = accounts[idx];
@@ -461,6 +557,14 @@ export async function loginAccount(usernameRaw: string, password: string): Promi
     dbName: updated.dbName,
     sessionRevision: currentSession.sessionRevision,
   };
+
+  // 若是刚从云端认领下来的新设备登录，先拉取并合并云端完整记录再触发界面刷新
+  if (pulledFromCloud && cloudHooks?.isConfigured()) {
+    await cloudHooks.syncAfterAuthChange('login').catch(() => undefined);
+  } else if (cloudHooks?.isConfigured()) {
+    cloudHooks.syncAfterAuthChange('login').catch(() => undefined);
+  }
+
   return emitSession(true);
 }
 

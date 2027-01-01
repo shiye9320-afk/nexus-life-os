@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-export const APP_WEB_VERSION = '1.6.7';
-export const APP_WEB_VERSION_CODE = 15;
+export const APP_WEB_VERSION = '1.7.0';
+export const APP_WEB_VERSION_CODE = 16;
 export const UPDATE_MANIFEST_URL =
   'https://shiye9320-afk.github.io/nexus-life-os/version.json';
 

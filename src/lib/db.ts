@@ -754,24 +754,122 @@ export async function setKv<T>(key: string, value: T): Promise<void> {
   await db.kv.put({ key, value });
 }
 
+export interface DatabaseSnapshotData {
+  tasks: TaskItem[];
+  goals: GoalItem[];
+  countdowns: CountdownItem[];
+  waterLogs: WaterLogItem[];
+  meals: MealLogItem[];
+  workouts: WorkoutLogItem[];
+  transactions: TransactionItem[];
+  notes: NoteItem[];
+  reviews: DailyReviewItem[];
+  kv: KvItem[];
+}
+
+/** 读取当前激活账号隔离库的完整 10 表结构化快照 */
+export async function exportDatabaseSnapshotData(): Promise<DatabaseSnapshotData> {
+  const [
+    tasks,
+    goals,
+    countdowns,
+    waterLogs,
+    meals,
+    workouts,
+    transactions,
+    notes,
+    reviews,
+    kv,
+  ] = await Promise.all([
+    db.tasks.toArray(),
+    db.goals.toArray(),
+    db.countdowns.toArray(),
+    db.waterLogs.toArray(),
+    db.meals.toArray(),
+    db.workouts.toArray(),
+    db.transactions.toArray(),
+    db.notes.toArray(),
+    db.reviews.toArray(),
+    db.kv.toArray(),
+  ]);
+  return { tasks, goals, countdowns, waterLogs, meals, workouts, transactions, notes, reviews, kv };
+}
+
+/** 将结构化快照整体写入当前激活账号库（overwrite=true 时先清空再写入，false 时 bulkPut 覆盖同主键） */
+export async function applyDatabaseSnapshotData(
+  d: Partial<DatabaseSnapshotData>,
+  overwrite = false,
+): Promise<number> {
+  let total = 0;
+  await db.transaction(
+    'rw',
+    [db.tasks, db.goals, db.countdowns, db.waterLogs, db.meals, db.workouts, db.transactions, db.notes, db.reviews, db.kv],
+    async () => {
+      if (overwrite) {
+        await Promise.all([
+          db.tasks.clear(),
+          db.goals.clear(),
+          db.countdowns.clear(),
+          db.waterLogs.clear(),
+          db.meals.clear(),
+          db.workouts.clear(),
+          db.transactions.clear(),
+          db.notes.clear(),
+          db.reviews.clear(),
+          db.kv.clear(),
+        ]);
+      }
+      if (Array.isArray(d.tasks)) {
+        await db.tasks.bulkPut(d.tasks);
+        total += d.tasks.length;
+      }
+      if (Array.isArray(d.goals)) {
+        await db.goals.bulkPut(d.goals);
+        total += d.goals.length;
+      }
+      if (Array.isArray(d.countdowns)) {
+        await db.countdowns.bulkPut(d.countdowns);
+        total += d.countdowns.length;
+      }
+      if (Array.isArray(d.waterLogs)) {
+        await db.waterLogs.bulkPut(d.waterLogs);
+        total += d.waterLogs.length;
+      }
+      if (Array.isArray(d.meals)) {
+        await db.meals.bulkPut(d.meals);
+        total += d.meals.length;
+      }
+      if (Array.isArray(d.workouts)) {
+        await db.workouts.bulkPut(d.workouts);
+        total += d.workouts.length;
+      }
+      if (Array.isArray(d.transactions)) {
+        await db.transactions.bulkPut(d.transactions);
+        total += d.transactions.length;
+      }
+      if (Array.isArray(d.notes)) {
+        await db.notes.bulkPut(d.notes);
+        total += d.notes.length;
+      }
+      if (Array.isArray(d.reviews)) {
+        await db.reviews.bulkPut(d.reviews);
+        total += d.reviews.length;
+      }
+      if (Array.isArray(d.kv)) {
+        await db.kv.bulkPut(d.kv);
+      }
+    },
+  );
+  return total;
+}
+
 /** 导出完整本机 JSON 备份 */
 export async function exportFullBackupJson(): Promise<string> {
   const payload = {
     app: 'NEXUS-Life-OS',
     version: 1,
     exportedAt: new Date().toISOString(),
-    data: {
-      tasks: await db.tasks.toArray(),
-      goals: await db.goals.toArray(),
-      countdowns: await db.countdowns.toArray(),
-      waterLogs: await db.waterLogs.toArray(),
-      meals: await db.meals.toArray(),
-      workouts: await db.workouts.toArray(),
-      transactions: await db.transactions.toArray(),
-      notes: await db.notes.toArray(),
-      reviews: await db.reviews.toArray(),
-      kv: await db.kv.toArray(),
-    },
+    data: await exportDatabaseSnapshotData(),
   };
   return JSON.stringify(payload, null, 2);
 }

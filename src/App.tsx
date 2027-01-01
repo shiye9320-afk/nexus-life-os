@@ -7,6 +7,7 @@ import { AuthModal } from './components/AuthModal';
 import { ToastHost } from './components/ToastHost';
 import { UpdateModal } from './components/UpdateModal';
 import { WidgetSyncBridge } from './components/WidgetSyncBridge';
+import { CloudSyncBridge } from './components/CloudSyncBridge';
 import { TodayPage } from './pages/TodayPage';
 import { PlanPage } from './pages/PlanPage';
 import { DisciplinePage } from './pages/DisciplinePage';
@@ -105,6 +106,7 @@ export const App: React.FC = () => {
       {/* 以 sessionRevision 作为子树 key：每次登录/切换账号/退出游客瞬间纯净重挂，杜绝跨账号缓存串扰 */}
       <AppShell key={session.sessionRevision}>
         <WidgetSyncBridge />
+        <CloudSyncBridge />
         <AnimatedRoutes />
       </AppShell>
       <AuthModal

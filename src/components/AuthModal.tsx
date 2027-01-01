@@ -15,9 +15,20 @@ import {
   RefreshCw,
   Camera,
   RotateCcw,
+  Cloud,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { AccountAvatar } from './AccountAvatar';
 import { processAvatarFile } from '../lib/avatar';
+import {
+  getCloudSyncState,
+  importCloudPairingCode,
+  pullCloudAccountsCatalog,
+  subscribeCloudSync,
+  testCloudConnection,
+  type CloudSyncState,
+} from '../lib/cloudSync';
 import {
   ACCOUNT_ACCENTS,
   changeCurrentPassword,
@@ -97,6 +108,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
   const [reclaimUser, setReclaimUser] = useState('');
   const [reclaimPwd, setReclaimPwd] = useState('');
 
+  // 私人云跨设备登录状态
+  const [cloudState, setCloudState] = useState<CloudSyncState>(() => getCloudSyncState());
+  const [showCloudConnect, setShowCloudConnect] = useState(false);
+  const [cloudInput, setCloudInput] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
+
+  useEffect(() => subscribeCloudSync((st) => setCloudState(st)), []);
+
   useEffect(() => {
     if (!open) return;
     const resolvedTab: AuthModalInitialTab =
@@ -107,6 +126,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
     setManageSection('none');
     setConfirmClearGuest(false);
     setShowForgotPwd(false);
+    setShowCloudConnect(false);
+    setCloudInput('');
     setResetTargetId(localList[0]?.id ?? '');
     setResetNewPwd('');
     setReclaimDbName('');
@@ -350,6 +371,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
     }
   };
 
+  const handleConnectCloudInModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    try {
+      const saved = importCloudPairingCode(cloudInput);
+      await testCloudConnection(saved);
+      const count = await pullCloudAccountsCatalog();
+      const updatedList = listLocalAccounts();
+      setAccounts(updatedList);
+      if (updatedList.length > 0 && !loginUser) {
+        setLoginUser(updatedList[0].username);
+      }
+      setCloudInput('');
+      setShowCloudConnect(false);
+      showToast(
+        count > 0
+          ? `私人云已连接！已拉取 ${count} 个云端账号，点击上方芯片输密码即可登录 ✓`
+          : '私人云已连接 ✓（请先在手机点一次「立即双向同步」将账号上传至云端）',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '连接私人云失败', 'err');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleRefreshCloudAccounts = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    try {
+      const count = await pullCloudAccountsCatalog();
+      const updatedList = listLocalAccounts();
+      setAccounts(updatedList);
+      if (updatedList.length > 0 && !loginUser) {
+        setLoginUser(updatedList[0].username);
+      }
+      showToast(
+        count > 0
+          ? `已从私人云同步 ${count} 个账号 ✓`
+          : '云端暂无账号，请先在手机「我的 → 私人云同步」上传一次',
+        'info',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '拉取云端账号失败', 'err');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 sm:items-center sm:p-4"
@@ -458,6 +529,76 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialTab, session,
           {/* ================= 视图 1：账号登录 / 切换账号 ================= */}
           {tab === 'login' && (
             <div className="space-y-4">
+              {/* 私人云跨设备登录直达条（电脑直接拉取并登录手机上注册过的个人账号） */}
+              <div
+                className="border-2 p-2.5"
+                style={{
+                  borderColor: 'var(--border-ink)',
+                  background: cloudState.configured ? 'var(--surface-2)' : '#fff9c4',
+                  color: cloudState.configured ? 'var(--text)' : '#0a0a0a',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-black">
+                    {cloudState.configured ? (
+                      <>
+                        <CheckCircle2 size={14} className="text-[#008744]" />
+                        私人云已连接（{cloudState.config.repo}）
+                      </>
+                    ) : (
+                      <>
+                        <Cloud size={14} />
+                        在电脑登录手机注册过的账号？
+                      </>
+                    )}
+                  </span>
+                  {cloudState.configured ? (
+                    <button
+                      type="button"
+                      disabled={cloudBusy}
+                      onClick={handleRefreshCloudAccounts}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 border-2 border-black bg-[#ffe600] px-2 py-0.5 text-[10.5px] font-black text-black"
+                    >
+                      {cloudBusy ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+                      拉取云端账号
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudConnect((v) => !v)}
+                      className="shrink-0 cursor-pointer border-2 border-black bg-[#1a56ff] px-2 py-0.5 text-[10.5px] font-black text-white"
+                    >
+                      {showCloudConnect ? '收起' : '连接私人云'}
+                    </button>
+                  )}
+                </div>
+
+                {showCloudConnect && !cloudState.configured && (
+                  <form onSubmit={handleConnectCloudInModal} className="mt-2.5 space-y-2 border-t border-black/20 pt-2.5">
+                    <div className="text-[11px] font-bold leading-snug opacity-80">
+                      粘贴你的 GitHub 私人密钥（Token）或从手机复制的 <code className="font-mono-index">roseonly-cloud://</code> 配对口令，将直连你的私有库 <code className="font-mono-index">shiye9320-afk/roseonly-private-vault</code>。
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={cloudInput}
+                        onChange={(e) => setCloudInput(e.target.value)}
+                        placeholder="粘贴 Token 或配对口令..."
+                        className="nb-input !py-1.5 !text-[12px] flex-1 bg-white text-black"
+                        required
+                      />
+                      <button
+                        type="submit"
+                        disabled={cloudBusy}
+                        className="nb-btn shrink-0 bg-[#0a0a0a] px-3 py-1.5 text-[11.5px] text-[#ffe600]"
+                      >
+                        {cloudBusy ? '连接中...' : '连接'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
               {accounts.length > 0 && (
                 <div className="space-y-2">
                   <div className="text-[11.5px] font-black" style={{ color: 'var(--muted)' }}>

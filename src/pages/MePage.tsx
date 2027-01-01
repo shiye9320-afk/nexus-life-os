@@ -29,8 +29,27 @@ import {
   ArrowUpCircle,
   Camera,
   Vibrate,
+  Cloud,
+  Copy,
+  Check,
+  ExternalLink,
+  Unlink,
 } from 'lucide-react';
 import { AccountAvatar } from '../components/AccountAvatar';
+import {
+  clearCloudSyncConfig,
+  DEFAULT_CLOUD_OWNER,
+  DEFAULT_CLOUD_REPO,
+  exportCloudPairingCode,
+  getCloudSyncState,
+  importCloudPairingCode,
+  saveCloudSyncConfig,
+  subscribeCloudSync,
+  syncCurrentAccountWithCloud,
+  testCloudConnection,
+  type CloudSyncState,
+  type SyncDirection,
+} from '../lib/cloudSync';
 import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
 import { processAvatarFile } from '../lib/avatar';
 import {
@@ -92,7 +111,7 @@ import { FineBarWaveChart } from '../components/FineBarWaveChart';
 import { StreakFlameCard } from '../components/StreakFlameCard';
 import { showToast } from '../lib/toast';
 
-type DrawerKey = 'none' | 'widget' | 'reviewNudge' | 'analytics' | 'theme' | 'targets' | 'ai' | 'data';
+type DrawerKey = 'none' | 'cloud' | 'widget' | 'reviewNudge' | 'analytics' | 'theme' | 'targets' | 'ai' | 'data';
 
 /** 格式化环比微章文本与语义方向 */
 function formatDelta(
@@ -173,10 +192,26 @@ export const MePage: React.FC = () => {
   const [savingReviewCfg, setSavingReviewCfg] = useState(false);
   const [appVersionLabel, setAppVersionLabel] = useState(APP_WEB_VERSION);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [cloudState, setCloudState] = useState<CloudSyncState>(() => getCloudSyncState());
+  const [cloudTokenDraft, setCloudTokenDraft] = useState('');
+  const [cloudOwnerDraft, setCloudOwnerDraft] = useState(() => getCloudSyncState().config.owner);
+  const [cloudRepoDraft, setCloudRepoDraft] = useState(() => getCloudSyncState().config.repo);
+  const [showCloudAdvanced, setShowCloudAdvanced] = useState(false);
+  const [cloudConnecting, setCloudConnecting] = useState(false);
+  const [copiedPairCode, setCopiedPairCode] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribeAuthSession((next) => setAuthSession(next)), []);
+  useEffect(
+    () =>
+      subscribeCloudSync((st) => {
+        setCloudState(st);
+        setCloudOwnerDraft(st.config.owner);
+        setCloudRepoDraft(st.config.repo);
+      }),
+    [],
+  );
   useEffect(() => {
     getCurrentAppInfo()
       .then((info) => setAppVersionLabel(info.versionName))
@@ -554,6 +589,79 @@ export const MePage: React.FC = () => {
     }
   };
 
+  const handleBindCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cloudConnecting) return;
+    const raw = cloudTokenDraft.trim();
+    if (!raw) {
+      showToast('请先粘贴 GitHub Token 或配对口令', 'err');
+      return;
+    }
+    setCloudConnecting(true);
+    try {
+      let cfg;
+      if (raw.startsWith('roseonly-cloud://')) {
+        cfg = importCloudPairingCode(raw);
+      } else {
+        cfg = saveCloudSyncConfig({
+          owner: cloudOwnerDraft || DEFAULT_CLOUD_OWNER,
+          repo: cloudRepoDraft || DEFAULT_CLOUD_REPO,
+          token: raw,
+        }).config;
+      }
+      const check = await testCloudConnection(cfg);
+      setCloudTokenDraft('');
+      triggerHaptic('check');
+      showToast(`已连接私有库 ${check.repoFullName} ✓ 正在首次双向同步...`);
+      const syncRes = await syncCurrentAccountWithCloud('bidirectional');
+      triggerHaptic('celebrate');
+      showToast(
+        `☁️ 私人云已打通！已同步 ${syncRes.accountsCount} 个账号 · ${syncRes.recordsCount} 条记录`,
+      );
+    } catch (err) {
+      triggerHaptic('warn');
+      showToast(err instanceof Error ? err.message : '连接私人云失败', 'err');
+    } finally {
+      setCloudConnecting(false);
+    }
+  };
+
+  const handleRunCloudSync = async (dir: SyncDirection) => {
+    if (cloudState.syncing) return;
+    try {
+      const res = await syncCurrentAccountWithCloud(dir);
+      triggerHaptic('celebrate');
+      const prefix =
+        dir === 'push' ? '已上传覆盖云端' : dir === 'pull' ? '已从云端拉取恢复' : '双向无损同步完成';
+      showToast(`☁️ ${prefix}（${res.accountsCount} 账号 · ${res.recordsCount} 条记录）`);
+    } catch (err) {
+      triggerHaptic('warn');
+      showToast(err instanceof Error ? err.message : '云同步失败', 'err');
+    }
+  };
+
+  const handleCopyPairingCode = async () => {
+    try {
+      const code = exportCloudPairingCode();
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedPairCode(true);
+      triggerHaptic('check');
+      showToast('已复制设备配对口令 ✓ 发给微信文件传输助手，电脑粘贴即连！');
+      window.setTimeout(() => setCopiedPairCode(false), 2500);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '复制失败', 'err');
+    }
+  };
+
   const handleTestReviewNudge = async () => {
     const res = await sendTestReviewReminder();
     if (res.ok && res.notificationsEnabled) {
@@ -794,6 +902,254 @@ export const MePage: React.FC = () => {
 
       {/* 4. 默认隐藏的折叠设置与详情抽屉列表（清爽单行，点开即用） */}
       <section className="nb-box overflow-hidden p-0">
+        {/* 4.0 个人专属 GitHub 私人云同步（手机 APK ⇄ 电脑浏览器跨设备登录与自动无损同步） */}
+        <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
+          <button
+            type="button"
+            onClick={() => toggleDrawer('cloud')}
+            aria-expanded={openDrawer === 'cloud'}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1a56ff]"
+            style={{
+              background: openDrawer === 'cloud' ? '#ffe600' : 'var(--surface)',
+              color: openDrawer === 'cloud' ? '#0a0a0a' : 'var(--text)',
+            }}
+          >
+            <span className="flex items-center gap-2.5 text-[14px] font-black">
+              <Cloud size={16} strokeWidth={2.5} />
+              私人云同步（手机 ⇄ 电脑）
+            </span>
+            <span className="flex items-center gap-1.5 font-mono-index text-[11.5px] font-bold opacity-75">
+              <span>
+                {cloudState.syncing
+                  ? '同步中...'
+                  : cloudState.configured
+                    ? cloudState.config.lastSyncAt
+                      ? `已连 · ${new Date(cloudState.config.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : '已连接'
+                    : '未绑定'}
+              </span>
+              {openDrawer === 'cloud' ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </span>
+          </button>
+
+          {openDrawer === 'cloud' && (
+            <div
+              className="space-y-3 border-t-2 p-4"
+              style={{ background: 'var(--surface-2)', borderColor: 'var(--border-ink)' }}
+            >
+              {!cloudState.configured ? (
+                <form onSubmit={handleBindCloud} className="space-y-3">
+                  <div
+                    className="border-2 border-black bg-[#ffe600] p-3 text-[12px] font-bold leading-relaxed text-black"
+                  >
+                    <div>
+                      <strong>专属私有库已就绪：</strong>
+                      <code className="font-mono-index">
+                        {DEFAULT_CLOUD_OWNER}/{DEFAULT_CLOUD_REPO}
+                      </code>
+                      （仅你本人可见）
+                    </div>
+                    <div className="mt-1 opacity-85">
+                      手机上绑定一次并同步后，在电脑登录弹窗粘入配对口令，即可直接用你手机注册过的原账号密码登录并自动双向同步！
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="text-[12px] font-black">
+                        GitHub Token 或设备配对口令
+                      </label>
+                      <a
+                        href="https://github.com/settings/personal-access-tokens/new"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-black text-[#1a56ff] underline"
+                      >
+                        去 GitHub 生成密钥
+                        <ExternalLink size={11} />
+                      </a>
+                    </div>
+                    <input
+                      type="password"
+                      value={cloudTokenDraft}
+                      onChange={(e) => setCloudTokenDraft(e.target.value)}
+                      placeholder="粘贴 github_pat_... / ghp_... 或 roseonly-cloud:// 口令"
+                      className="nb-input"
+                      required
+                    />
+                    <div className="mt-1 text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
+                      生成时选「Only select repositories → {DEFAULT_CLOUD_REPO}」并给 Contents 选「Read and write」即可；密钥仅存你本机。
+                    </div>
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudAdvanced((v) => !v)}
+                      className="cursor-pointer text-[11px] font-black underline opacity-75"
+                    >
+                      {showCloudAdvanced ? '收起仓库设置' : '自定义仓库名（默认无需修改）'}
+                    </button>
+                    {showCloudAdvanced && (
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={cloudOwnerDraft}
+                          onChange={(e) => setCloudOwnerDraft(e.target.value)}
+                          placeholder="GitHub 用户名"
+                          className="nb-input !py-1.5 !text-[12px]"
+                        />
+                        <input
+                          type="text"
+                          value={cloudRepoDraft}
+                          onChange={(e) => setCloudRepoDraft(e.target.value)}
+                          placeholder="私有仓库名"
+                          className="nb-input !py-1.5 !text-[12px]"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={cloudConnecting}
+                    className="nb-btn w-full bg-[#1a56ff] py-2.5 text-[13px] text-white"
+                  >
+                    {cloudConnecting ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Cloud size={15} strokeWidth={2.6} />
+                    )}
+                    {cloudConnecting ? '正在验证并首次同步...' : '绑定私人云并立即同步'}
+                  </button>
+                </form>
+              ) : (
+                <div className="space-y-3">
+                  <div
+                    className="space-y-1 border-2 px-3 py-2.5 text-[12px]"
+                    style={{ borderColor: 'var(--border-ink)', background: 'var(--surface)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-[#008744]">
+                        ✓ 已连接私人库 {cloudState.config.owner}/{cloudState.config.repo}
+                      </span>
+                      <span className="font-mono-index text-[10.5px] font-bold opacity-70">
+                        私有加密
+                      </span>
+                    </div>
+                    {cloudState.config.lastSyncMessage && (
+                      <div className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                        {cloudState.config.lastSyncMessage}
+                      </div>
+                    )}
+                    {cloudState.lastError && (
+                      <div className="text-[11px] font-black text-[#ff2e2e]">
+                        上次同步异常：{cloudState.lastError}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 自动双向同步开关 */}
+                  <div
+                    className="flex items-center justify-between gap-3 border-2 px-3 py-2.5"
+                    style={{ borderColor: 'var(--border-ink)', background: 'var(--surface)' }}
+                  >
+                    <div>
+                      <div className="text-[12.5px] font-black">自动后台双向同步</div>
+                      <div className="text-[11px] font-semibold" style={{ color: 'var(--muted)' }}>
+                        打卡后自动推送 · 切回自动无损合并
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={cloudState.config.autoSync}
+                      onClick={() => {
+                        const next = !cloudState.config.autoSync;
+                        saveCloudSyncConfig({ autoSync: next });
+                        triggerHaptic('tap');
+                        showToast(next ? '已开启自动双向同步 ✓' : '已切换为手动同步', 'info');
+                      }}
+                      className="relative h-7 w-12 shrink-0 cursor-pointer border-2 border-[var(--border-ink)] transition-colors"
+                      style={{
+                        background: cloudState.config.autoSync ? '#1a56ff' : 'var(--surface-2)',
+                      }}
+                    >
+                      <span
+                        className="absolute top-0.5 block h-5 w-5 border border-black bg-[#ffe600] transition-transform duration-200"
+                        style={{
+                          transform: cloudState.config.autoSync
+                            ? 'translateX(22px)'
+                            : 'translateX(2px)',
+                        }}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={cloudState.syncing}
+                      onClick={() => void handleRunCloudSync('bidirectional')}
+                      className="nb-btn bg-[#ffe600] py-2.5 text-[12.5px] text-black"
+                    >
+                      {cloudState.syncing ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <RefreshCw size={14} strokeWidth={2.6} />
+                      )}
+                      {cloudState.syncing ? '正在双向同步...' : '立即双向同步（推荐）'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPairingCode()}
+                      className="nb-btn bg-[#1a56ff] py-2.5 text-[12.5px] text-white"
+                    >
+                      {copiedPairCode ? <Check size={14} strokeWidth={3} /> : <Copy size={14} />}
+                      {copiedPairCode ? '已复制配对口令 ✓' : '复制电脑配对口令'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      disabled={cloudState.syncing}
+                      onClick={() => void handleRunCloudSync('push')}
+                      className="nb-btn py-1.5 text-[11px]"
+                      style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                    >
+                      本机覆盖云端
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cloudState.syncing}
+                      onClick={() => void handleRunCloudSync('pull')}
+                      className="nb-btn py-1.5 text-[11px]"
+                      style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                    >
+                      云端恢复本机
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cloudState.syncing}
+                      onClick={() => {
+                        clearCloudSyncConfig();
+                        triggerHaptic('warn');
+                        showToast('已断开本机私人云绑定（云端与本地数据完好保留）', 'info');
+                      }}
+                      className="nb-btn py-1.5 text-[11px] text-[#ff2e2e]"
+                      style={{ background: 'var(--surface)' }}
+                    >
+                      <Unlink size={12} />
+                      断开绑定
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* 4.0A 手机桌面小组件（4×2 全能面板 + 2×2 迷你速点卡） */}
         <div className="border-b-2" style={{ borderColor: 'var(--border-ink)' }}>
           <button
