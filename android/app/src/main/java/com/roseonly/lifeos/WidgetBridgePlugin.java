@@ -32,6 +32,7 @@ public class WidgetBridgePlugin extends Plugin {
         int tasksTotal = call.getInt("tasksTotal", 0);
         String nextTaskTime = call.getString("nextTaskTime", "今日");
         String nextTaskTitle = call.getString("nextTaskTitle", "点此安排今日重点任务");
+        String tasksJson = call.getString("tasksJson", "[]");
         int streakDays = call.getInt("streakDays", 0);
         boolean reviewDone = Boolean.TRUE.equals(call.getBoolean("reviewDone", false));
         String accountDbName = call.getString("accountDbName", "nexus-life-os");
@@ -45,6 +46,7 @@ public class WidgetBridgePlugin extends Plugin {
                 tasksTotal,
                 nextTaskTime,
                 nextTaskTitle,
+                tasksJson,
                 streakDays,
                 reviewDone,
                 accountDbName

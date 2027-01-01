@@ -68,6 +68,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- 4×2 桌面小组件可上下滚动任务清单 RemoteViewsService -->
+        <service
+            android:name=".RoseonlyTaskWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <!-- 4×2 浅色包豪斯全能自律桌面小组件 -->
         <receiver
             android:name=".RoseonlyWidget4x2Provider"

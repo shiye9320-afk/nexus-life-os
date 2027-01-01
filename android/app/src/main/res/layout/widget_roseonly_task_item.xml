@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面 4×2 小组件单条任务项：两层满宽布局，自动多行完整换行绝不截断 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w4_item_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="5dp"
+    android:paddingBottom="5dp">
+
+    <!-- 第一行：状态图标 + 时间胶囊 + NOW 提示 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/w4_item_check"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:includeFontPadding="false"
+            android:text="☐"
+            android:textColor="#0A0A0A"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/w4_item_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_box_black"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingLeft="5dp"
+            android:paddingTop="1.5dp"
+            android:paddingRight="5dp"
+            android:paddingBottom="1.5dp"
+            android:text="21:30"
+            android:textColor="#FFE600"
+            android:textSize="9.5sp"
+            android:textStyle="bold"
+            android:typeface="monospace" />
+
+        <TextView
+            android:id="@+id/w4_item_now"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_box_yellow"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingLeft="4dp"
+            android:paddingTop="1dp"
+            android:paddingRight="4dp"
+            android:paddingBottom="1dp"
+            android:text="NOW"
+            android:textColor="#0A0A0A"
+            android:textSize="8.5sp"
+            android:textStyle="bold"
+            android:typeface="monospace"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 第二行：完整任务全文（自动换行不省略） -->
+    <TextView
+        android:id="@+id/w4_item_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:lineSpacingExtra="1dp"
+        android:maxLines="4"
+        android:text="晚间护肤 + 安心阅读 30 分钟"
+        android:textColor="#0A0A0A"
+        android:textSize="11.5sp"
+        android:textStyle="bold" />
+</LinearLayout>

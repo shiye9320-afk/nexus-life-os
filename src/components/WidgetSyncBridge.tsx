@@ -52,6 +52,47 @@ function pickNextTask(tasks: TaskItem[]): { time: string; title: string } {
   };
 }
 
+/** 构造桌面 4×2 小组件可滚动任务清单 JSON（未完成在前按时间升序，已完成在后，保证一打开桌面就先看到待办全文） */
+function buildWidgetTasksJson(tasks: TaskItem[]): string {
+  const sortByTime = (a: TaskItem, b: TaskItem) => {
+    const ta = extractStartTime(a.timeSlot);
+    const tb = extractStartTime(b.timeSlot);
+    if (ta !== tb) return ta.localeCompare(tb);
+    return a.order - b.order;
+  };
+  const pending = tasks.filter((t) => !t.done).sort(sortByTime);
+  const done = tasks.filter((t) => t.done).sort(sortByTime);
+
+  const now = new Date();
+  const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  // 与首页一致的「当前/下一条」焦点项 ID
+  let activeId = pending[0]?.id ?? '';
+  const ongoing = pending.filter((t) => {
+    const st = extractStartTime(t.timeSlot);
+    return st !== '99:99' && st <= nowHHMM;
+  });
+  if (ongoing.length > 0) {
+    activeId = ongoing[ongoing.length - 1].id;
+  } else {
+    const upcoming = pending.find((t) => {
+      const st = extractStartTime(t.timeSlot);
+      return st !== '99:99' && st >= nowHHMM;
+    });
+    if (upcoming) activeId = upcoming.id;
+  }
+
+  const ordered = [...pending, ...done].slice(0, 40).map((t) => {
+    const st = extractStartTime(t.timeSlot);
+    return {
+      time: t.timeSlot || (st === '99:99' ? '待办' : st),
+      title: t.title,
+      done: Boolean(t.done),
+      now: !t.done && t.id === activeId,
+    };
+  });
+  return JSON.stringify(ordered);
+}
+
 /**
  * 全局静默同步桥接组件：
  * 1. 监听当前活跃账号（或游客）的任务、饮水、运动、复盘变动，毫秒级同步到手机桌面 4×2 / 2×2 小组件与未复盘催促引擎；
@@ -137,6 +178,7 @@ export const WidgetSyncBridge: React.FC = () => {
     }
     syncTimerRef.current = window.setTimeout(() => {
       const nextTask = pickNextTask(todayTasks);
+      const tasksJson = buildWidgetTasksJson(todayTasks);
       void syncNativeWidgetSnapshot({
         dateKey: today,
         waterMl: todayWaterMl,
@@ -145,6 +187,7 @@ export const WidgetSyncBridge: React.FC = () => {
         tasksTotal: todayTasks.length,
         nextTaskTime: nextTask.time,
         nextTaskTitle: nextTask.title,
+        tasksJson,
         streakDays,
         reviewDone: todayReviewDone,
         accountDbName: getActiveDbName(),

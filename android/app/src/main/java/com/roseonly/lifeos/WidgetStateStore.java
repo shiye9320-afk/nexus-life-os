@@ -13,6 +13,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.net.Uri;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -46,6 +47,7 @@ public class WidgetStateStore {
     private static final String KEY_TASKS_TOTAL = "tasks_total";
     private static final String KEY_NEXT_TIME = "next_task_time";
     private static final String KEY_NEXT_TITLE = "next_task_title";
+    private static final String KEY_TASKS_JSON = "today_tasks_json";
     private static final String KEY_STREAK_DAYS = "streak_days";
     private static final String KEY_REVIEW_DONE = "review_done";
     private static final String KEY_ACCOUNT_DB = "account_db_name";
@@ -91,8 +93,19 @@ public class WidgetStateStore {
                     .putInt(KEY_TASKS_TOTAL, 0)
                     .putString(KEY_NEXT_TIME, "今日")
                     .putString(KEY_NEXT_TITLE, "点此安排今日重点任务")
+                    .putString(KEY_TASKS_JSON, "[]")
                     .putBoolean(KEY_REVIEW_DONE, false)
                     .apply();
+        }
+    }
+
+    /** 读取当日任务精简 JSON 供 4×2 桌面小组件可滚动 ListView 渲染 */
+    public static String getTodayTasksJson(Context context) {
+        synchronized (LOCK) {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            ensureSameDay(prefs);
+            String raw = prefs.getString(KEY_TASKS_JSON, "[]");
+            return (raw == null || raw.trim().isEmpty()) ? "[]" : raw;
         }
     }
 
@@ -106,6 +119,7 @@ public class WidgetStateStore {
             int tasksTotal,
             String nextTaskTime,
             String nextTaskTitle,
+            String tasksJson,
             int streakDays,
             boolean reviewDone,
             String accountDbName
@@ -118,6 +132,7 @@ public class WidgetStateStore {
             String safeTitle = (nextTaskTitle == null || nextTaskTitle.trim().isEmpty())
                     ? (tasksTotal > 0 && tasksDone >= tasksTotal ? "✓ 今日任务已全部完成" : "点此安排今日重点任务")
                     : nextTaskTitle.trim();
+            String safeTasksJson = (tasksJson == null || tasksJson.trim().isEmpty()) ? "[]" : tasksJson.trim();
             int prevWater = prefs.getInt(KEY_WATER_ML, 0);
             int phaseStep = prefs.getInt(KEY_WAVE_PHASE_STEP, 0);
             if (waterMl != prevWater) {
@@ -132,6 +147,7 @@ public class WidgetStateStore {
                     .putInt(KEY_TASKS_TOTAL, Math.max(0, tasksTotal))
                     .putString(KEY_NEXT_TIME, safeTime)
                     .putString(KEY_NEXT_TITLE, safeTitle)
+                    .putString(KEY_TASKS_JSON, safeTasksJson)
                     .putInt(KEY_STREAK_DAYS, Math.max(0, streakDays))
                     .putBoolean(KEY_REVIEW_DONE, reviewDone)
                     .putString(KEY_ACCOUNT_DB, accountDbName == null ? "nexus-life-os" : accountDbName)
@@ -202,10 +218,12 @@ public class WidgetStateStore {
 
         int[] ids4x2 = mgr.getAppWidgetIds(new ComponentName(context, RoseonlyWidget4x2Provider.class));
         if (ids4x2 != null && ids4x2.length > 0) {
-            RemoteViews rv4 = build4x2Views(context);
             for (int id : ids4x2) {
+                RemoteViews rv4 = build4x2Views(context, id);
                 mgr.updateAppWidget(id, rv4);
             }
+            // 通知桌面小组件可滚动任务 ListView 立即刷新最新条目
+            mgr.notifyAppWidgetViewDataChanged(ids4x2, R.id.w4_task_list);
         }
 
         int[] ids2x2 = mgr.getAppWidgetIds(new ComponentName(context, RoseonlyWidget2x2Provider.class));
@@ -217,7 +235,7 @@ public class WidgetStateStore {
         }
     }
 
-    public static RemoteViews build4x2Views(Context context) {
+    public static RemoteViews build4x2Views(Context context, int appWidgetId) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         synchronized (LOCK) {
             ensureSameDay(prefs);
@@ -242,6 +260,14 @@ public class WidgetStateStore {
         views.setTextViewText(R.id.w4_next_time, nextTime);
         views.setTextViewText(R.id.w4_next_title, nextTitle);
 
+        // 绑定原生可上下滚动任务列表服务（每条完整换行不截断，无任务时自动展示 w4_task_empty）
+        Intent svcIntent = new Intent(context, RoseonlyTaskWidgetService.class);
+        svcIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        svcIntent.setData(Uri.parse("roseonly://widget/tasks/" + appWidgetId));
+        views.setRemoteAdapter(R.id.w4_task_list, svcIntent);
+        views.setEmptyView(R.id.w4_task_list, R.id.w4_task_empty);
+        views.setPendingIntentTemplate(R.id.w4_task_list, buildListTemplatePendingIntent(context, 30109));
+
         views.setTextViewText(R.id.w4_water_value, waterMl + " ml");
         views.setTextViewText(R.id.w4_water_pct, waterPct + "%");
         views.setTextViewText(R.id.w4_water_goal, "目标 " + waterGoal + "ml");
@@ -264,7 +290,8 @@ public class WidgetStateStore {
         }
 
         views.setOnClickPendingIntent(R.id.w4_header_home, buildRoutePendingIntent(context, "#/", 30101));
-        views.setOnClickPendingIntent(R.id.w4_task_card, buildRoutePendingIntent(context, "#/", 30102));
+        views.setOnClickPendingIntent(R.id.w4_task_empty, buildRoutePendingIntent(context, "#/", 30102));
+        views.setOnClickPendingIntent(R.id.w4_task_progress, buildRoutePendingIntent(context, "#/", 30107));
         views.setOnClickPendingIntent(R.id.w4_streak_badge, buildRoutePendingIntent(context, "#/me", 30103));
         views.setOnClickPendingIntent(R.id.w4_review_btn, buildRoutePendingIntent(context, "#/growth?tab=review", 30104));
         views.setOnClickPendingIntent(R.id.w4_water_info, buildRoutePendingIntent(context, "#/discipline?tab=diet", 30105));
@@ -500,6 +527,15 @@ public class WidgetStateStore {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         launch.putExtra(RestAlarmReceiver.EXTRA_OPEN_ROUTE, route);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getActivity(context, requestCode, launch, flags);
+    }
+
+    /** 构造 ListView 子项点击模板意图（显式目标组件 + Android 12+ FLAG_MUTABLE 兼容 fillInIntent） */
+    private static PendingIntent buildListTemplatePendingIntent(Context context, int requestCode) {
+        Intent launch = new Intent(context, MainActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
         return PendingIntent.getActivity(context, requestCode, launch, flags);
     }
 

@@ -12,6 +12,8 @@ export interface WidgetSnapshotPayload {
   tasksTotal: number;
   nextTaskTime: string;
   nextTaskTitle: string;
+  /** 今日全部任务精简 JSON（供桌面 4×2 小组件可滚动列表完整展示，不截断） */
+  tasksJson: string;
   streakDays: number;
   reviewDone: boolean;
   accountDbName: string;

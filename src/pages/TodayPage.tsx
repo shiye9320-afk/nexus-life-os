@@ -466,7 +466,7 @@ export const TodayPage: React.FC = () => {
               </div>
 
               <div
-                className="mt-1 truncate text-[15.5px] font-black leading-snug sm:text-[17px]"
+                className="mt-1 whitespace-normal break-words text-[14.5px] font-black leading-snug sm:text-[16.5px]"
                 style={{ color: 'var(--text)' }}
               >
                 {activeTask
@@ -739,14 +739,15 @@ export const TodayPage: React.FC = () => {
                   {sortedTasks.map((t, idx) => {
                     const isActiveRow = idx === activeTaskIdx;
                     const displaySlot = t.timeSlot || 'FLEX';
+                    const catMeta = t.category ? TASK_CATEGORY_META[t.category] : null;
                     return (
                       <li
                         key={t.id}
                         onClick={() => handleToggleTask(t, idx)}
-                        className={`nb-task-row flex cursor-pointer items-center gap-2.5 py-2.5 transition-colors hover:bg-[var(--surface-2)] ${t.done ? 'is-done' : ''}`}
+                        className={`nb-task-row flex cursor-pointer items-start gap-2.5 py-2.5 transition-colors hover:bg-[var(--surface-2)] ${t.done ? 'is-done' : ''}`}
                       >
                         <span
-                          className="nb-check-box flex h-[20px] w-[20px] shrink-0 items-center justify-center border-2 text-white"
+                          className="nb-check-box mt-0.5 flex h-[20px] w-[20px] shrink-0 items-center justify-center border-2 text-white"
                           style={{
                             borderColor: 'var(--border-ink)',
                             background: t.done ? '#1a56ff' : 'var(--surface)',
@@ -755,72 +756,80 @@ export const TodayPage: React.FC = () => {
                           {t.done && <Check size={12} strokeWidth={3.2} />}
                         </span>
 
-                        <span
-                          className="font-mono-index shrink-0 border-2 px-1.5 py-0.5 text-[11px] font-black leading-none"
-                          style={
-                            t.done
-                              ? {
-                                  background: 'var(--surface-2)',
-                                  color: 'var(--muted)',
-                                  borderColor: 'var(--line)',
+                        <div className="min-w-0 flex-1 space-y-1">
+                          {/* 第一行：时间胶囊 + 分类彩标 + NOW + 右侧删除钮（绝不挤压任务正文宽度） */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="font-mono-index shrink-0 border-2 px-1.5 py-0.5 text-[10.5px] font-black leading-none"
+                                style={
+                                  t.done
+                                    ? {
+                                        background: 'var(--surface-2)',
+                                        color: 'var(--muted)',
+                                        borderColor: 'var(--line)',
+                                      }
+                                    : isActiveRow
+                                      ? {
+                                          background: '#1a56ff',
+                                          color: '#ffffff',
+                                          borderColor: 'var(--border-ink)',
+                                          boxShadow: '2px 2px 0 var(--border-ink)',
+                                        }
+                                      : {
+                                          background: '#0a0a0a',
+                                          color: '#ffe600',
+                                          borderColor: 'var(--border-ink)',
+                                        }
                                 }
-                              : isActiveRow
-                                ? {
-                                    background: '#1a56ff',
-                                    color: '#ffffff',
-                                    borderColor: 'var(--border-ink)',
-                                    boxShadow: '2px 2px 0 var(--border-ink)',
-                                  }
-                                : {
-                                    background: '#0a0a0a',
-                                    color: '#ffe600',
-                                    borderColor: 'var(--border-ink)',
-                                  }
-                          }
-                        >
-                          {displaySlot}
-                        </span>
+                              >
+                                {displaySlot}
+                              </span>
 
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className="nb-task-title-wrap nb-task-dim block truncate text-[13.5px] font-bold"
+                              {catMeta && (
+                                <span
+                                  className="shrink-0 border border-[var(--border-ink)] px-1.5 py-0.5 font-mono-index text-[9.5px] font-black leading-none"
+                                  style={{
+                                    background: t.done ? 'var(--surface-2)' : catMeta.bg,
+                                    color: t.done ? 'var(--muted)' : catMeta.ink,
+                                  }}
+                                >
+                                  {catMeta.short}
+                                </span>
+                              )}
+
+                              {isActiveRow && (
+                                <span className="shrink-0 border-2 border-black bg-[#ffe600] px-1.5 py-0.5 font-mono-index text-[9.5px] font-black leading-none text-black">
+                                  NOW
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic('warn');
+                                db.tasks.delete(t.id);
+                              }}
+                              aria-label="删除该时段任务"
+                              className="shrink-0 p-1 opacity-35 transition-opacity hover:opacity-100"
+                              style={{ color: 'var(--muted)' }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+
+                          {/* 第二行：满宽完整任务正文（自动换行零截断，支持多行亮红删除线） */}
+                          <div
+                            className={`whitespace-normal break-words text-[14px] font-bold leading-snug transition-opacity ${
+                              t.done ? 'line-through decoration-[#ff2e2e] decoration-[2.5px] opacity-45' : ''
+                            }`}
                             style={{ color: 'var(--text)' }}
                           >
                             {t.title}
-                            <span className="nb-task-strike" />
-                          </span>
+                          </div>
                         </div>
-
-                        {t.category && !isActiveRow && (
-                          <span
-                            className="shrink-0 border border-[var(--border-ink)] px-1 py-0.5 font-mono-index text-[9px] font-black leading-none"
-                            style={{
-                              background: t.done ? 'var(--surface-2)' : TASK_CATEGORY_META[t.category].bg,
-                              color: t.done ? 'var(--muted)' : TASK_CATEGORY_META[t.category].ink,
-                            }}
-                          >
-                            {TASK_CATEGORY_META[t.category].short}
-                          </span>
-                        )}
-
-                        {isActiveRow && (
-                          <span className="shrink-0 border-2 border-black bg-[#ffe600] px-1.5 py-0.5 font-mono-index text-[9.5px] font-black text-black">
-                            NOW
-                          </span>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            db.tasks.delete(t.id);
-                          }}
-                          aria-label="删除该时段任务"
-                          className="p-1 opacity-35 transition-opacity hover:opacity-100"
-                          style={{ color: 'var(--muted)' }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
                       </li>
                     );
                   })}
