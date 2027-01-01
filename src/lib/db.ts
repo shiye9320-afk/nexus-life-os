@@ -20,6 +20,89 @@ import { toDateKey } from './date';
 export const GUEST_DB_NAME = 'nexus-life-os';
 /** 当前账号会话存储键（仅用于决定首屏挂载哪个隔离 IndexedDB，不存明文密码） */
 export const AUTH_SESSION_STORAGE_KEY = 'roseonly-auth-session-v1';
+const TOMBSTONE_STORAGE_PREFIX = 'roseonly-sync-tombstones-v1::';
+const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+export type DeletedTombstonesMap = Record<string, string>;
+
+const SYNCED_RECORD_TABLES = [
+  'tasks',
+  'goals',
+  'countdowns',
+  'waterLogs',
+  'meals',
+  'workouts',
+  'transactions',
+  'notes',
+  'reviews',
+] as const;
+
+/** 内部全表覆盖/清空时暂停记录墓碑，避免把云端拉取清表误记为人为删除 */
+let suppressDeleteTombstone = false;
+
+export function readDeletedTombstones(dbName?: string): DeletedTombstonesMap {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const key = `${TOMBSTONE_STORAGE_PREFIX}${dbName || activeDbName}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as DeletedTombstonesMap;
+  } catch {
+    return {};
+  }
+}
+
+export function writeDeletedTombstones(map: DeletedTombstonesMap, dbName?: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const cutoff = Date.now() - TOMBSTONE_TTL_MS;
+    const cleaned: DeletedTombstonesMap = {};
+    for (const [k, ts] of Object.entries(map)) {
+      const ms = Date.parse(ts);
+      if (!Number.isFinite(ms) || ms >= cutoff) {
+        cleaned[k] = ts;
+      }
+    }
+    localStorage.setItem(`${TOMBSTONE_STORAGE_PREFIX}${dbName || activeDbName}`, JSON.stringify(cleaned));
+  } catch {
+    // 忽略存储受限
+  }
+}
+
+export function recordDeletedTombstone(tableName: string, id: string, dbName?: string): void {
+  if (!tableName || !id) return;
+  const targetDb = dbName || activeDbName;
+  const map = readDeletedTombstones(targetDb);
+  map[`${tableName}:${id}`] = new Date().toISOString();
+  writeDeletedTombstones(map, targetDb);
+}
+
+export function removeDeletedTombstone(tableName: string, id: string, dbName?: string): void {
+  if (!tableName || !id) return;
+  const targetDb = dbName || activeDbName;
+  const map = readDeletedTombstones(targetDb);
+  const k = `${tableName}:${id}`;
+  if (k in map) {
+    delete map[k];
+    writeDeletedTombstones(map, targetDb);
+  }
+}
+
+export function mergeDeletedTombstones(
+  local: DeletedTombstonesMap,
+  remote: DeletedTombstonesMap,
+): DeletedTombstonesMap {
+  const merged: DeletedTombstonesMap = { ...remote };
+  for (const [k, ts] of Object.entries(local)) {
+    const prev = merged[k];
+    if (!prev || ts > prev) {
+      merged[k] = ts;
+    }
+  }
+  return merged;
+}
 
 /**
  * Roseonly💐 本地多账号隔离数据库（IndexedDB / Dexie）
@@ -53,6 +136,25 @@ export class NexusLifeDB extends Dexie {
       reviews: 'id, date',
       kv: 'key',
     });
+
+    // 为全部 9 张业务表注册原生删除/新建墓碑钩子，确保跨设备双向同步时删除永不复活
+    const instanceDbName = dbName;
+    for (const tName of SYNCED_RECORD_TABLES) {
+      const table = this.table(tName);
+      table.hook('deleting', (primKey) => {
+        if (suppressDeleteTombstone) return;
+        if (primKey !== undefined && primKey !== null) {
+          recordDeletedTombstone(tName, String(primKey), instanceDbName);
+        }
+      });
+      table.hook('creating', (primKey, obj) => {
+        if (suppressDeleteTombstone) return;
+        const idVal = primKey ?? (obj as { id?: string } | undefined)?.id;
+        if (idVal !== undefined && idVal !== null) {
+          removeDeletedTombstone(tName, String(idVal), instanceDbName);
+        }
+      });
+    }
   }
 }
 
@@ -801,65 +903,70 @@ export async function applyDatabaseSnapshotData(
   overwrite = false,
 ): Promise<number> {
   let total = 0;
-  await db.transaction(
-    'rw',
-    [db.tasks, db.goals, db.countdowns, db.waterLogs, db.meals, db.workouts, db.transactions, db.notes, db.reviews, db.kv],
-    async () => {
-      if (overwrite) {
-        await Promise.all([
-          db.tasks.clear(),
-          db.goals.clear(),
-          db.countdowns.clear(),
-          db.waterLogs.clear(),
-          db.meals.clear(),
-          db.workouts.clear(),
-          db.transactions.clear(),
-          db.notes.clear(),
-          db.reviews.clear(),
-          db.kv.clear(),
-        ]);
-      }
-      if (Array.isArray(d.tasks)) {
-        await db.tasks.bulkPut(d.tasks);
-        total += d.tasks.length;
-      }
-      if (Array.isArray(d.goals)) {
-        await db.goals.bulkPut(d.goals);
-        total += d.goals.length;
-      }
-      if (Array.isArray(d.countdowns)) {
-        await db.countdowns.bulkPut(d.countdowns);
-        total += d.countdowns.length;
-      }
-      if (Array.isArray(d.waterLogs)) {
-        await db.waterLogs.bulkPut(d.waterLogs);
-        total += d.waterLogs.length;
-      }
-      if (Array.isArray(d.meals)) {
-        await db.meals.bulkPut(d.meals);
-        total += d.meals.length;
-      }
-      if (Array.isArray(d.workouts)) {
-        await db.workouts.bulkPut(d.workouts);
-        total += d.workouts.length;
-      }
-      if (Array.isArray(d.transactions)) {
-        await db.transactions.bulkPut(d.transactions);
-        total += d.transactions.length;
-      }
-      if (Array.isArray(d.notes)) {
-        await db.notes.bulkPut(d.notes);
-        total += d.notes.length;
-      }
-      if (Array.isArray(d.reviews)) {
-        await db.reviews.bulkPut(d.reviews);
-        total += d.reviews.length;
-      }
-      if (Array.isArray(d.kv)) {
-        await db.kv.bulkPut(d.kv);
-      }
-    },
-  );
+  suppressDeleteTombstone = true;
+  try {
+    await db.transaction(
+      'rw',
+      [db.tasks, db.goals, db.countdowns, db.waterLogs, db.meals, db.workouts, db.transactions, db.notes, db.reviews, db.kv],
+      async () => {
+        if (overwrite) {
+          await Promise.all([
+            db.tasks.clear(),
+            db.goals.clear(),
+            db.countdowns.clear(),
+            db.waterLogs.clear(),
+            db.meals.clear(),
+            db.workouts.clear(),
+            db.transactions.clear(),
+            db.notes.clear(),
+            db.reviews.clear(),
+            db.kv.clear(),
+          ]);
+        }
+        if (Array.isArray(d.tasks)) {
+          await db.tasks.bulkPut(d.tasks);
+          total += d.tasks.length;
+        }
+        if (Array.isArray(d.goals)) {
+          await db.goals.bulkPut(d.goals);
+          total += d.goals.length;
+        }
+        if (Array.isArray(d.countdowns)) {
+          await db.countdowns.bulkPut(d.countdowns);
+          total += d.countdowns.length;
+        }
+        if (Array.isArray(d.waterLogs)) {
+          await db.waterLogs.bulkPut(d.waterLogs);
+          total += d.waterLogs.length;
+        }
+        if (Array.isArray(d.meals)) {
+          await db.meals.bulkPut(d.meals);
+          total += d.meals.length;
+        }
+        if (Array.isArray(d.workouts)) {
+          await db.workouts.bulkPut(d.workouts);
+          total += d.workouts.length;
+        }
+        if (Array.isArray(d.transactions)) {
+          await db.transactions.bulkPut(d.transactions);
+          total += d.transactions.length;
+        }
+        if (Array.isArray(d.notes)) {
+          await db.notes.bulkPut(d.notes);
+          total += d.notes.length;
+        }
+        if (Array.isArray(d.reviews)) {
+          await db.reviews.bulkPut(d.reviews);
+          total += d.reviews.length;
+        }
+        if (Array.isArray(d.kv)) {
+          await db.kv.bulkPut(d.kv);
+        }
+      },
+    );
+  } finally {
+    suppressDeleteTombstone = false;
+  }
   return total;
 }
 

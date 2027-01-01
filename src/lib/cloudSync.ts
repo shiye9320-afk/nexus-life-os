@@ -1,7 +1,11 @@
 import {
   applyDatabaseSnapshotData,
   exportDatabaseSnapshotData,
+  mergeDeletedTombstones,
+  readDeletedTombstones,
+  writeDeletedTombstones,
   type DatabaseSnapshotData,
+  type DeletedTombstonesMap,
 } from './db';
 import {
   exportRawAccountsForCloud,
@@ -50,6 +54,8 @@ interface CloudAccountDbFile {
   username: string;
   updatedAt: string;
   data: DatabaseSnapshotData;
+  /** 跨设备删除墓碑表（table:id -> deletedAt ISO），确保任一设备删除后另一台同步删除永不复活 */
+  deletedIds?: DeletedTombstonesMap;
 }
 
 type StateListener = (state: CloudSyncState) => void;
@@ -381,17 +387,30 @@ async function writeCloudJsonFile<T>(
   return out.content?.sha || '';
 }
 
-/** 按主键 id 做无损并集合并（相同 id 取 updatedAt 更新或 done=true 优先） */
+/** 按主键 id 做无损并集合并，同时严格过滤跨设备删除墓碑（彻底杜绝删后复活） */
 function mergeById<T extends { id: string; updatedAt?: string; createdAt?: string; done?: boolean }>(
   localList: T[],
   remoteList: T[],
+  deletedIds: DeletedTombstonesMap,
+  tableName: string,
 ): T[] {
+  const isTombstoned = (item: T): boolean => {
+    const delTs = deletedIds[`${tableName}:${item.id}`];
+    if (!delTs) return false;
+    // 若该条记录没有更新时间戳（例如饮水记录 waterLogs / 餐食 meals），命中墓碑即直接删除
+    const itemTs = item.updatedAt || item.createdAt || '';
+    if (!itemTs) return true;
+    return delTs >= itemTs;
+  };
+
   const map = new Map<string, T>();
   for (const item of remoteList) {
-    if (item && item.id) map.set(item.id, item);
+    if (item && item.id && !isTombstoned(item)) {
+      map.set(item.id, item);
+    }
   }
   for (const item of localList) {
-    if (!item || !item.id) continue;
+    if (!item || !item.id || isTombstoned(item)) continue;
     const prev = map.get(item.id);
     if (!prev) {
       map.set(item.id, item);
@@ -402,7 +421,6 @@ function mergeById<T extends { id: string; updatedAt?: string; createdAt?: strin
     if (currTs && prevTs && currTs !== prevTs) {
       map.set(item.id, currTs > prevTs ? item : prev);
     } else if (typeof item.done === 'boolean' && typeof prev.done === 'boolean' && item.done !== prev.done) {
-      // 同时间戳下优先保留已完成状态
       map.set(item.id, item.done ? item : prev);
     } else {
       map.set(item.id, item);
@@ -471,17 +489,21 @@ function mergeKvLists(localKv: KvItem[], remoteKv: KvItem[]): KvItem[] {
   return Array.from(map.entries()).map(([key, value]) => ({ key, value }));
 }
 
-function mergeSnapshots(local: DatabaseSnapshotData, remote: DatabaseSnapshotData): DatabaseSnapshotData {
+function mergeSnapshots(
+  local: DatabaseSnapshotData,
+  remote: DatabaseSnapshotData,
+  deletedIds: DeletedTombstonesMap,
+): DatabaseSnapshotData {
   return {
-    tasks: mergeById(local.tasks, remote.tasks),
-    goals: mergeById(local.goals, remote.goals),
-    countdowns: mergeById(local.countdowns, remote.countdowns),
-    waterLogs: mergeById(local.waterLogs, remote.waterLogs),
-    meals: mergeById(local.meals, remote.meals),
-    workouts: mergeById(local.workouts, remote.workouts),
-    transactions: mergeById(local.transactions, remote.transactions),
-    notes: mergeById(local.notes, remote.notes),
-    reviews: mergeById(local.reviews, remote.reviews),
+    tasks: mergeById(local.tasks, remote.tasks, deletedIds, 'tasks'),
+    goals: mergeById(local.goals, remote.goals, deletedIds, 'goals'),
+    countdowns: mergeById(local.countdowns, remote.countdowns, deletedIds, 'countdowns'),
+    waterLogs: mergeById(local.waterLogs, remote.waterLogs, deletedIds, 'waterLogs'),
+    meals: mergeById(local.meals, remote.meals, deletedIds, 'meals'),
+    workouts: mergeById(local.workouts, remote.workouts, deletedIds, 'workouts'),
+    transactions: mergeById(local.transactions, remote.transactions, deletedIds, 'transactions'),
+    notes: mergeById(local.notes, remote.notes, deletedIds, 'notes'),
+    reviews: mergeById(local.reviews, remote.reviews, deletedIds, 'reviews'),
     kv: mergeKvLists(local.kv, remote.kv),
   };
 }
@@ -561,15 +583,18 @@ export async function syncCurrentAccountWithCloud(
 
     const finalAccounts = await mergedAccounts;
 
-    // 2. 若当前处于正式账号，同步该账号专属的 10 表隔离库
+    // 2. 若当前处于正式账号，同步该账号专属的 10 表隔离库（含跨设备删除墓碑）
     let recordsCount = 0;
     if (session.mode === 'user' && session.user) {
       const dbFilePath = `vault/db_${session.user.id}.json`;
       const localSnap = await exportDatabaseSnapshotData();
+      const localDeleted = readDeletedTombstones();
       const remoteRes = await readCloudJsonFile<CloudAccountDbFile>(cfg, dbFilePath);
+      const remoteDeleted = remoteRes.data?.deletedIds ?? {};
 
       if (direction === 'pull') {
         if (remoteRes.data?.data) {
+          writeDeletedTombstones(remoteDeleted);
           recordsCount = await applyDatabaseSnapshotData(remoteRes.data.data, true);
         } else {
           recordsCount = countSnapshotRecords(localSnap);
@@ -582,6 +607,7 @@ export async function syncCurrentAccountWithCloud(
           username: session.user.username,
           updatedAt: new Date().toISOString(),
           data: localSnap,
+          deletedIds: localDeleted,
         };
         await writeCloudJsonFile(
           cfg,
@@ -591,17 +617,20 @@ export async function syncCurrentAccountWithCloud(
           remoteRes.sha,
         );
       } else {
-        // 智能双向无损合并
+        // 智能双向无损合并（同步传播删除墓碑，overwrite=true 干净同步本机已删项）
+        const mergedDeleted = mergeDeletedTombstones(localDeleted, remoteDeleted);
+        writeDeletedTombstones(mergedDeleted);
         const mergedSnap = remoteRes.data?.data
-          ? mergeSnapshots(localSnap, remoteRes.data.data)
+          ? mergeSnapshots(localSnap, remoteRes.data.data, mergedDeleted)
           : localSnap;
-        recordsCount = await applyDatabaseSnapshotData(mergedSnap, false);
+        recordsCount = await applyDatabaseSnapshotData(mergedSnap, true);
         const payload: CloudAccountDbFile = {
           version: 1,
           accountId: session.user.id,
           username: session.user.username,
           updatedAt: new Date().toISOString(),
           data: mergedSnap,
+          deletedIds: mergedDeleted,
         };
         await writeCloudJsonFile(
           cfg,

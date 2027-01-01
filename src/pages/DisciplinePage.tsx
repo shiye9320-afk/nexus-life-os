@@ -812,26 +812,36 @@ export const DisciplinePage: React.FC = () => {
               </div>
 
               {todayWaterLogs.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {todayWaterLogs.map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      onClick={() => db.waterLogs.delete(w.id)}
-                      className="font-mono-index inline-flex cursor-pointer items-center gap-1 border-2 px-2 py-0.5 text-[11px] font-bold"
-                      style={{
-                        borderColor: 'var(--border-ink)',
-                        background: 'var(--surface)',
-                        color: 'var(--text)',
-                      }}
-                      title="点击撤销这条饮水记录"
-                    >
-                      <span>
-                        {w.time} · {w.amount}ml
-                      </span>
-                      <span className="text-[#ff2e2e]">×</span>
-                    </button>
-                  ))}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                    <span>今日饮水明细（点按某条即可彻底删除）</span>
+                    <span className="font-mono-index">{todayWaterLogs.length} 次</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {todayWaterLogs.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={async () => {
+                          await db.waterLogs.delete(w.id);
+                          triggerHaptic('warn');
+                          showToast(`已删除 ${w.amount} ml 饮水记录`, 'info');
+                        }}
+                        className="font-mono-index inline-flex cursor-pointer items-center gap-1.5 border-2 px-2.5 py-1.5 text-[11.5px] font-bold transition-transform active:scale-95"
+                        style={{
+                          borderColor: 'var(--border-ink)',
+                          background: 'var(--surface)',
+                          color: 'var(--text)',
+                        }}
+                        title="点击彻底删除这条饮水记录"
+                      >
+                        <span>
+                          {w.time} · {w.amount}ml
+                        </span>
+                        <span className="font-black text-[#ff2e2e]">×</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { db } from '../lib/db';
+import { db, readDeletedTombstones } from '../lib/db';
 import { getAuthSession, subscribeAuthSession } from '../lib/auth';
 import {
   getCloudSyncState,
@@ -23,6 +23,7 @@ export const CloudSyncBridge: React.FC = () => {
   const debounceTimerRef = useRef<number | null>(null);
   const initialDigestDoneRef = useRef(false);
   const lastDigestRef = useRef('');
+  const lastDelCountRef = useRef(0);
 
   // 轻量计算当前激活账号所有表的实时指纹，用以感知任何增删改（严禁查询未建索引字段）
   const dbDigest = useLiveQuery(async () => {
@@ -55,30 +56,37 @@ export const CloudSyncBridge: React.FC = () => {
         if (r.updatedAt && r.updatedAt > latestRevTs) latestRevTs = r.updatedAt;
       }
       const kvSig = kvArr.map((k) => `${k.key}:${JSON.stringify(k.value)?.length ?? 0}`).join(',');
-      return `${tCnt}:${tDone}:${wCnt}:${mCnt}:${wkCnt}:${nCnt}:${gCnt}:${cCnt}:${reviewsArr.length}:${latestRevTs}:${kvSig}`;
+      const delCount = Object.keys(readDeletedTombstones()).length;
+      return `${tCnt}:${tDone}:${wCnt}:${mCnt}:${wkCnt}:${nCnt}:${gCnt}:${cCnt}:${reviewsArr.length}:${latestRevTs}:${kvSig}:${delCount}`;
     } catch {
       return '';
     }
   }, []);
 
-  // 1. 感知本机数据变化，防抖 12 秒自动静默同步至私人云
+  // 1. 感知本机数据变化自动静默同步至私人云（删除操作 1.2 秒极速上云，普通变动 5 秒防抖）
   useEffect(() => {
     if (dbDigest === undefined) return;
+    const curDelCount = Object.keys(readDeletedTombstones()).length;
     if (!initialDigestDoneRef.current) {
       initialDigestDoneRef.current = true;
       lastDigestRef.current = dbDigest;
+      lastDelCountRef.current = curDelCount;
       return;
     }
     if (dbDigest === lastDigestRef.current) return;
+    const hasNewDeletion = curDelCount > lastDelCountRef.current;
     lastDigestRef.current = dbDigest;
+    lastDelCountRef.current = curDelCount;
 
     const st = getCloudSyncState();
     const sess = getAuthSession();
-    if (!st.configured || !st.config.autoSync || sess.mode !== 'user') return;
+    // 若此刻正在由云端回写本机库，不重复触发新一轮推送
+    if (!st.configured || !st.config.autoSync || st.syncing || sess.mode !== 'user') return;
 
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
     }
+    const delayMs = hasNewDeletion ? 1200 : 5000;
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null;
       const nowState = getCloudSyncState();
@@ -88,7 +96,7 @@ export const CloudSyncBridge: React.FC = () => {
       }
       lastSyncRunAtRef.current = Date.now();
       syncCurrentAccountWithCloud('bidirectional').catch(() => undefined);
-    }, 12000);
+    }, delayMs);
   }, [dbDigest]);
 
   // 2. 启动 4 秒后 + 切回前台时静默同步（节流 45 秒）

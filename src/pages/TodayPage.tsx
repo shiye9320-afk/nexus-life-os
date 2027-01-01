@@ -318,7 +318,15 @@ export const TodayPage: React.FC = () => {
 
   const handleUndoWater = async () => {
     if (waterLogs.length === 0) return;
-    const latest = waterLogs[waterLogs.length - 1];
+    // 按饮水时间与记录 id 中的时间戳精准撤销最近喝错的那一杯
+    const sorted = [...waterLogs].sort((a, b) => {
+      if (a.time !== b.time) return a.time.localeCompare(b.time);
+      const tsA = Number(a.id.split('_')[1]) || 0;
+      const tsB = Number(b.id.split('_')[1]) || 0;
+      if (tsA !== tsB) return tsA - tsB;
+      return a.id.localeCompare(b.id);
+    });
+    const latest = sorted[sorted.length - 1];
     await db.waterLogs.delete(latest.id);
     triggerHaptic('warn');
     showToast(`已撤销 ${latest.amount} ml`, 'info');

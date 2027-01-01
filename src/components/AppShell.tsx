@@ -17,6 +17,7 @@ import { triggerHaptic } from '../lib/haptics';
 import { CommandSheet } from './CommandSheet';
 import { AccountAvatar } from './AccountAvatar';
 import { NavColorIcon, type NavIconId } from './NavColorIcon';
+import { PullToRefreshBar } from './PullToRefreshBar';
 import {
   formatRestClock,
   getRestTimerSnapshot,
@@ -304,6 +305,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* 主画布（手机端舒适底距留给 5 格固定底栏） */}
       <main className="mx-auto w-full max-w-[1100px] flex-1 px-4 pb-[calc(86px+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:ml-[232px] lg:px-10 lg:pb-12 lg:pt-8">
+        <PullToRefreshBar />
         {/* 跨页悬浮组间休息倒计时条：切换去任何页面都不中断，点我直回训练页 */}
         {showFloatingRestBar && (
           <div
