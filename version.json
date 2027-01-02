@@ -1,0 +1,16 @@
+{
+    "versionCode":  21,
+    "versionName":  "1.7.5",
+    "releasedAt":  "2027-01-02T18:54:47+08:00",
+    "apkUrl":  "https://shiye9320-afk.github.io/nexus-life-os/downloads/Roseonly-latest-android.apk",
+    "fallbackUrls":  [
+                         "https://raw.githubusercontent.com/shiye9320-afk/nexus-life-os/gh-pages/downloads/Roseonly-latest-android.apk"
+                     ],
+    "sha256":  "f8af963d04357a1d9738837e45fccc22fab192f4e30117e2140fb8dc1c200253",
+    "sizeBytes":  1977167,
+    "notes":  [
+                  "极速瘦身优化：开启 Android R8 压缩与资源裁剪，安装包体积由 3.88 MB 直降至 1.89 MB（缩减 51.4%），DEX 体积压至 1.01 MB 单包",
+                  "前端路由按需拆包与高频组件隔离：拆分独立实时时钟与组间倒计时面板，首页与外壳告别每秒整页重绘，手机运行更流畅省电",
+                  "优化农历格式化缓存、云同步未绑定零轮询、小组件 useMemo 防抖稳定与返回键单次订阅"
+              ]
+}
