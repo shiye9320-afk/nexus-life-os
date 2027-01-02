@@ -3,7 +3,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { db, DEFAULT_TARGETS, getActiveDbName } from '../lib/db';
-import { recentDateKeys, toDateKey } from '../lib/date';
+import { toDateKey } from '../lib/date';
+import {
+  computeUnlimitedStreakDays,
+  normalizeStreakIgnitions,
+  STREAK_IGNITIONS_KV_KEY,
+} from '../lib/streak';
 import {
   drainDesktopWaterIntoDb,
   getReviewReminderConfig,
@@ -101,44 +106,30 @@ function buildWidgetTasksJson(tasks: TaskItem[]): string {
  */
 export const WidgetSyncBridge: React.FC = () => {
   const today = toDateKey();
-  const last14 = recentDateKeys(14);
   const syncTimerRef = useRef<number | null>(null);
   const webNudgedSlotsRef = useRef<Set<string>>(new Set());
 
   const targetsRow = useLiveQuery(() => db.kv.get('targets'), []);
-  const tasks14 =
-    useLiveQuery(() => db.tasks.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
-  const water14 =
-    useLiveQuery(() => db.waterLogs.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
-  const workouts14 =
-    useLiveQuery(() => db.workouts.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
-  const reviews14 =
-    useLiveQuery(() => db.reviews.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
+  const ignitionsRow = useLiveQuery(() => db.kv.get(STREAK_IGNITIONS_KV_KEY), []);
+  const allTasks = useLiveQuery(() => db.tasks.toArray(), []) ?? [];
+  const allWater = useLiveQuery(() => db.waterLogs.toArray(), []) ?? [];
+  const allWorkouts = useLiveQuery(() => db.workouts.toArray(), []) ?? [];
+  const allReviews = useLiveQuery(() => db.reviews.toArray(), []) ?? [];
 
   const targets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
-  const todayTasks = tasks14.filter((t) => t.date === today);
-  const todayWaterMl = water14
+  const todayTasks = allTasks.filter((t) => t.date === today);
+  const todayWaterMl = allWater
     .filter((w) => w.date === today)
     .reduce((sum, w) => sum + w.amount, 0);
-  const todayReviewDone = reviews14.some((r) => r.date === today);
+  const todayReviewDone = allReviews.some((r) => r.date === today);
 
-  // 计算连续自律天数（与「我的」页火焰连击逻辑完全同源）
-  let streakDays = 0;
-  for (let i = last14.length - 1; i >= 0; i -= 1) {
-    const dk = last14[i];
-    const active =
-      tasks14.some((t) => t.date === dk && t.done) ||
-      water14.some((w) => w.date === dk && w.amount > 0) ||
-      workouts14.some((w) => w.date === dk && w.done) ||
-      reviews14.some((r) => r.date === dk);
-    if (active) {
-      streakDays += 1;
-    } else if (i === last14.length - 1) {
-      continue;
-    } else {
-      break;
-    }
-  }
+  // 计算连续自律天数（与「我的」页和「今日」页 100% 同源，无 14 天上限且纳入点火签到）
+  const activeDates = new Set<string>(Object.keys(normalizeStreakIgnitions(ignitionsRow?.value)));
+  for (const t of allTasks) if (t.done) activeDates.add(t.date);
+  for (const w of allWater) if (w.amount > 0) activeDates.add(w.date);
+  for (const wk of allWorkouts) if (wk.done) activeDates.add(wk.date);
+  for (const r of allReviews) activeDates.add(r.date);
+  const streakDays = computeUnlimitedStreakDays(activeDates, today);
 
   // 启动与每次回到前台时，立刻回收桌面免开 App 点的喝水记录
   useEffect(() => {

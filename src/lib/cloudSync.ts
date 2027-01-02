@@ -15,6 +15,7 @@ import {
   type LocalUserAccount,
 } from './auth';
 import type { BodyMetricRecord, DayMarksMap, KvItem } from '../types/models';
+import { mergeStreakIgnitions, STREAK_IGNITIONS_KV_KEY } from './streak';
 
 export const DEFAULT_CLOUD_OWNER = 'shiye9320-afk';
 export const DEFAULT_CLOUD_REPO = 'roseonly-private-vault';
@@ -453,6 +454,12 @@ function mergeKvLists(localKv: KvItem[], remoteKv: KvItem[]): KvItem[] {
         }
       }
       map.set(item.key, mergedMarks);
+      continue;
+    }
+
+    // 点火打气连击记录：按日期键深合并，双端连击天数与加柴次数无损累加
+    if (item.key === STREAK_IGNITIONS_KV_KEY) {
+      map.set(item.key, mergeStreakIgnitions(item.value, remoteVal));
       continue;
     }
 

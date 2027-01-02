@@ -51,6 +51,12 @@ import {
   type SyncDirection,
 } from '../lib/cloudSync';
 import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
+import {
+  computeUnlimitedStreakDays,
+  igniteTodayStreak,
+  normalizeStreakIgnitions,
+  STREAK_IGNITIONS_KV_KEY,
+} from '../lib/streak';
 import { processAvatarFile } from '../lib/avatar';
 import {
   isHapticsEnabled,
@@ -174,6 +180,8 @@ export const MePage: React.FC = () => {
   const aiRow = useLiveQuery(() => db.kv.get('aiConfig'), []);
   const dayMarksRow = useLiveQuery(() => db.kv.get(DAY_MARKS_KV_KEY), []);
   const dayMarks = useMemo(() => normalizeDayMarks(dayMarksRow?.value), [dayMarksRow]);
+  const ignitionsRow = useLiveQuery(() => db.kv.get(STREAK_IGNITIONS_KV_KEY), []);
+  const ignitionsMap = useMemo(() => normalizeStreakIgnitions(ignitionsRow?.value), [ignitionsRow]);
 
   const [targetsForm, setTargetsForm] = useState<UserTargets>(DEFAULT_TARGETS);
   const [aiForm, setAiForm] = useState<AiConfig>(DEFAULT_AI_CONFIG);
@@ -238,17 +246,30 @@ export const MePage: React.FC = () => {
 
   const activeTargets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
 
-  const tasks14 =
-    useLiveQuery(() => db.tasks.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
-  const water14 =
-    useLiveQuery(() => db.waterLogs.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
-  const workouts14 =
-    useLiveQuery(() => db.workouts.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
-  const reviews14 =
-    useLiveQuery(() => db.reviews.where('date').between(last14[0], today, true, true).toArray(), [today]) ?? [];
+  const allTasks = useLiveQuery(() => db.tasks.toArray(), []) ?? [];
+  const allWater = useLiveQuery(() => db.waterLogs.toArray(), []) ?? [];
+  const allWorkouts = useLiveQuery(() => db.workouts.toArray(), []) ?? [];
+  const allReviews = useLiveQuery(() => db.reviews.toArray(), []) ?? [];
   const totalNotes = useLiveQuery(() => db.notes.count(), []) ?? 0;
 
-  // 近 14 天每日综合自律分（任务 40 + 饮水 30 + 运动 15 + 复盘 15）
+  const tasks14 = useMemo(
+    () => allTasks.filter((t) => t.date >= last14[0] && t.date <= today),
+    [allTasks, last14, today],
+  );
+  const water14 = useMemo(
+    () => allWater.filter((w) => w.date >= last14[0] && w.date <= today),
+    [allWater, last14, today],
+  );
+  const workouts14 = useMemo(
+    () => allWorkouts.filter((w) => w.date >= last14[0] && w.date <= today),
+    [allWorkouts, last14, today],
+  );
+  const reviews14 = useMemo(
+    () => allReviews.filter((r) => r.date >= last14[0] && r.date <= today),
+    [allReviews, last14, today],
+  );
+
+  // 近 14 天每日综合自律分（任务 40 + 饮水 30 + 运动 15 + 复盘 15；当日点火打气亦计为活跃）
   const dailyScores = useMemo(
     () =>
       last14.map((dk) => {
@@ -259,11 +280,13 @@ export const MePage: React.FC = () => {
         const waterScore = Math.min(1, dayWater / Math.max(1, activeTargets.waterGoalMl)) * 30;
         const workoutScore = workouts14.some((w) => w.date === dk && w.done) ? 15 : 0;
         const reviewScore = reviews14.some((r) => r.date === dk) ? 15 : 0;
-        const activeCount =
+        const ignited = Boolean(ignitionsMap[dk]);
+        const coreActiveCount =
           (dayTasks.some((t) => t.done) ? 1 : 0) +
           (dayWater > 0 ? 1 : 0) +
           (workoutScore > 0 ? 1 : 0) +
           (reviewScore > 0 ? 1 : 0);
+        const activeCount = coreActiveCount > 0 ? coreActiveCount : ignited ? 1 : 0;
         const shortDay = formatShortDay(dk);
         const [, mmStr, ddStr] = dk.split('-');
         return {
@@ -274,29 +297,58 @@ export const MePage: React.FC = () => {
           dayNum: ddStr,
           value: Math.round(taskScore + waterScore + workoutScore + reviewScore),
           activeCount,
+          isActive: coreActiveCount > 0 || ignited,
         };
       }),
-    [last14, tasks14, water14, workouts14, reviews14, activeTargets.waterGoalMl],
+    [last14, tasks14, water14, workouts14, reviews14, activeTargets.waterGoalMl, ignitionsMap],
   );
 
-  const streakDays = useMemo(() => {
-    let s = 0;
-    for (let i = dailyScores.length - 1; i >= 0; i -= 1) {
-      if (dailyScores[i].activeCount > 0) {
-        s += 1;
-      } else if (i === dailyScores.length - 1) {
-        continue;
-      } else {
-        break;
-      }
-    }
-    return s;
-  }, [dailyScores]);
+  // 无 14 天上限的真实连续自律连击（包含任意打卡与点火签到）
+  const activeDateSet = useMemo(() => {
+    const set = new Set<string>(Object.keys(ignitionsMap));
+    for (const t of allTasks) if (t.done) set.add(t.date);
+    for (const w of allWater) if (w.amount > 0) set.add(w.date);
+    for (const wk of allWorkouts) if (wk.done) set.add(wk.date);
+    for (const r of allReviews) set.add(r.date);
+    return set;
+  }, [ignitionsMap, allTasks, allWater, allWorkouts, allReviews]);
+
+  const streakDays = useMemo(
+    () => computeUnlimitedStreakDays(activeDateSet, today),
+    [activeDateSet, today],
+  );
+
+  const todayActive = activeDateSet.has(today);
+  const todayIgniteClicks = ignitionsMap[today]?.clicks ?? 0;
 
   const recent7Active = useMemo(
-    () => dailyScores.slice(-7).map((d) => d.activeCount > 0),
+    () => dailyScores.slice(-7).map((d) => d.isActive),
     [dailyScores],
   );
+  const recent7Labels = useMemo(
+    () => dailyScores.slice(-7).map((d, idx) => (idx === 6 ? '今' : d.wk)),
+    [dailyScores],
+  );
+
+  const handleIgniteStreak = async () => {
+    const hadTodayBefore = activeDateSet.has(today);
+    const res = await igniteTodayStreak(today);
+    const nextSet = new Set(activeDateSet);
+    nextSet.add(today);
+    const nextStreak = computeUnlimitedStreakDays(nextSet, today);
+
+    if (!hadTodayBefore) {
+      showToast(
+        nextStreak >= 2
+          ? `🔥 今日点火成功！连续自律晋级第 ${nextStreak} 天`
+          : '🔥 今日火种已点燃（连续第 1 天），明天继续打卡即达第 2 天！',
+      );
+    } else if (res.isFirstToday) {
+      showToast(`🔥 今日点火成功！连续自律第 ${nextStreak} 天`);
+    } else {
+      showToast(`🔥 火力 +1（今日已加柴 ${res.clicks} 次 · 连续第 ${nextStreak} 天）`);
+    }
+  };
 
   const curr7Scores = dailyScores.slice(7);
   const prev7Scores = dailyScores.slice(0, 7);
@@ -784,7 +836,10 @@ export const MePage: React.FC = () => {
         <StreakFlameCard
           streakDays={streakDays}
           recent7Active={recent7Active}
-          onCelebrate={() => showToast(`🔥 保持连续自律第 ${streakDays} 天！`)}
+          recent7Labels={recent7Labels}
+          todayActive={todayActive}
+          todayIgniteClicks={todayIgniteClicks}
+          onIgnite={handleIgniteStreak}
         />
       </div>
 

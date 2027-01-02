@@ -9,7 +9,6 @@ import {
   formatZhDate,
   getLunarText,
   nowTimeStr,
-  recentDateKeys,
   shiftDateKey,
   toDateKey,
   uid,
@@ -18,6 +17,11 @@ import type { TaskItem, UserTargets } from '../types/models';
 import { WeekPlanner } from '../components/WeekPlanner';
 import { WaterWaveFill } from '../components/WaterWaveFill';
 import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
+import {
+  computeUnlimitedStreakDays,
+  normalizeStreakIgnitions,
+  STREAK_IGNITIONS_KV_KEY,
+} from '../lib/streak';
 import { triggerHaptic } from '../lib/haptics';
 import { showToast } from '../lib/toast';
 import {
@@ -107,6 +111,8 @@ export const TodayPage: React.FC = () => {
   const targets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
   const dayMarksRow = useLiveQuery(() => db.kv.get(DAY_MARKS_KV_KEY), []);
   const dayMarks = useMemo(() => normalizeDayMarks(dayMarksRow?.value), [dayMarksRow]);
+  const ignitionsRow = useLiveQuery(() => db.kv.get(STREAK_IGNITIONS_KV_KEY), []);
+  const ignitionsMap = useMemo(() => normalizeStreakIgnitions(ignitionsRow?.value), [ignitionsRow]);
 
   // 当前所选日期业务数据
   const rawTasks =
@@ -168,28 +174,20 @@ export const TodayPage: React.FC = () => {
   const doneWorkouts = workouts.filter((w) => w.done);
   const workoutMins = doneWorkouts.reduce((s, w) => s + w.durationMin, 0);
 
-  // 计算连续自律天数（近 14 天内从今天往回数有任意打卡记录的连续天数）
+  // 计算连续自律天数（支持全部历史无 14 天上限，且纳入今日点火签到）
+  const allTasksForStreak = useLiveQuery(() => db.tasks.toArray(), []) ?? [];
+  const allWaterForStreak = useLiveQuery(() => db.waterLogs.toArray(), []) ?? [];
+  const allWorkoutsForStreak = useLiveQuery(() => db.workouts.toArray(), []) ?? [];
+  const allReviewsForStreak = useLiveQuery(() => db.reviews.toArray(), []) ?? [];
+
   const streakDays = useMemo(() => {
-    const keys = recentDateKeys(14, now).reverse();
-    let count = 0;
-    for (let i = 0; i < keys.length; i++) {
-      const dk = keys[i];
-      const active =
-        rangeTasks.some((t) => t.date === dk && t.done) ||
-        rangeWater.some((w) => w.date === dk) ||
-        rangeWorkouts.some((w) => w.date === dk && w.done) ||
-        rangeReviews.some((r) => r.date === dk);
-      if (active) {
-        count += 1;
-      } else if (i === 0) {
-        // 今天刚起床还没打卡，允许从昨天续算
-        continue;
-      } else {
-        break;
-      }
-    }
-    return count;
-  }, [now, rangeTasks, rangeWater, rangeWorkouts, rangeReviews]);
+    const activeDates = new Set<string>(Object.keys(ignitionsMap));
+    for (const t of allTasksForStreak) if (t.done) activeDates.add(t.date);
+    for (const w of allWaterForStreak) if (w.amount > 0) activeDates.add(w.date);
+    for (const wk of allWorkoutsForStreak) if (wk.done) activeDates.add(wk.date);
+    for (const r of allReviewsForStreak) activeDates.add(r.date);
+    return computeUnlimitedStreakDays(activeDates, today);
+  }, [today, ignitionsMap, allTasksForStreak, allWaterForStreak, allWorkoutsForStreak, allReviewsForStreak]);
 
   // 根据当前实时时刻挑选「此刻正在进行 / 下一项未完成」的任务索引
   const activeTaskIdx = useMemo(() => {
