@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
@@ -117,19 +117,37 @@ export const WidgetSyncBridge: React.FC = () => {
   const allReviews = useLiveQuery(() => db.reviews.toArray(), []) ?? [];
 
   const targets: UserTargets = (targetsRow?.value as UserTargets) ?? DEFAULT_TARGETS;
-  const todayTasks = allTasks.filter((t) => t.date === today);
-  const todayWaterMl = allWater
-    .filter((w) => w.date === today)
-    .reduce((sum, w) => sum + w.amount, 0);
-  const todayReviewDone = allReviews.some((r) => r.date === today);
+  const todayTasks = useMemo(() => allTasks.filter((t) => t.date === today), [allTasks, today]);
+  const todayWaterMl = useMemo(
+    () => allWater.filter((w) => w.date === today).reduce((sum, w) => sum + w.amount, 0),
+    [allWater, today],
+  );
+  const todayReviewDone = useMemo(
+    () => allReviews.some((r) => r.date === today),
+    [allReviews, today],
+  );
 
   // 计算连续自律天数（与「我的」页和「今日」页 100% 同源，无 14 天上限且纳入点火签到）
-  const activeDates = new Set<string>(Object.keys(normalizeStreakIgnitions(ignitionsRow?.value)));
-  for (const t of allTasks) if (t.done) activeDates.add(t.date);
-  for (const w of allWater) if (w.amount > 0) activeDates.add(w.date);
-  for (const wk of allWorkouts) if (wk.done) activeDates.add(wk.date);
-  for (const r of allReviews) activeDates.add(r.date);
-  const streakDays = computeUnlimitedStreakDays(activeDates, today);
+  const streakDays = useMemo(() => {
+    const activeDates = new Set<string>(Object.keys(normalizeStreakIgnitions(ignitionsRow?.value)));
+    for (const t of allTasks) if (t.done) activeDates.add(t.date);
+    for (const w of allWater) if (w.amount > 0) activeDates.add(w.date);
+    for (const wk of allWorkouts) if (wk.done) activeDates.add(wk.date);
+    for (const r of allReviews) activeDates.add(r.date);
+    return computeUnlimitedStreakDays(activeDates, today);
+  }, [ignitionsRow, allTasks, allWater, allWorkouts, allReviews, today]);
+
+  // 小组件快照派生字段稳定化：仅在数据真正变化时重建，避免每次渲染重置 180ms 防抖
+  const widgetSnapshot = useMemo(() => {
+    const nextTask = pickNextTask(todayTasks);
+    return {
+      nextTaskTime: nextTask.time,
+      nextTaskTitle: nextTask.title,
+      tasksJson: buildWidgetTasksJson(todayTasks),
+      tasksDone: todayTasks.filter((t) => t.done).length,
+      tasksTotal: todayTasks.length,
+    };
+  }, [todayTasks]);
 
   // 启动与每次回到前台时，立刻回收桌面免开 App 点的喝水记录
   useEffect(() => {
@@ -168,17 +186,15 @@ export const WidgetSyncBridge: React.FC = () => {
       window.clearTimeout(syncTimerRef.current);
     }
     syncTimerRef.current = window.setTimeout(() => {
-      const nextTask = pickNextTask(todayTasks);
-      const tasksJson = buildWidgetTasksJson(todayTasks);
       void syncNativeWidgetSnapshot({
         dateKey: today,
         waterMl: todayWaterMl,
         waterGoalMl: Math.max(500, targets.waterGoalMl || 1800),
-        tasksDone: todayTasks.filter((t) => t.done).length,
-        tasksTotal: todayTasks.length,
-        nextTaskTime: nextTask.time,
-        nextTaskTitle: nextTask.title,
-        tasksJson,
+        tasksDone: widgetSnapshot.tasksDone,
+        tasksTotal: widgetSnapshot.tasksTotal,
+        nextTaskTime: widgetSnapshot.nextTaskTime,
+        nextTaskTitle: widgetSnapshot.nextTaskTitle,
+        tasksJson: widgetSnapshot.tasksJson,
         streakDays,
         reviewDone: todayReviewDone,
         accountDbName: getActiveDbName(),
@@ -194,7 +210,7 @@ export const WidgetSyncBridge: React.FC = () => {
     today,
     todayWaterMl,
     targets.waterGoalMl,
-    todayTasks,
+    widgetSnapshot,
     streakDays,
     todayReviewDone,
   ]);

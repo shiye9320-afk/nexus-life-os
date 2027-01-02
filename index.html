@@ -616,7 +616,7 @@
           });
 
           syncClockAngles();
-          tickTimer = setInterval(syncClockAngles, 250);
+          tickTimer = setInterval(syncClockAngles, 1000);
           scheduleExit(durationMs || 1180);
         }
 
@@ -628,7 +628,7 @@
           finishBoot(true);
         } else {
           syncClockAngles();
-          tickTimer = setInterval(syncClockAngles, 250);
+          tickTimer = setInterval(syncClockAngles, 1000);
           boot.addEventListener('click', function () {
             finishBoot(false);
           });

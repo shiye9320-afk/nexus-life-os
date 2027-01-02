@@ -1,19 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { AppShell } from './components/AppShell';
-import { AuthModal } from './components/AuthModal';
 import { ToastHost } from './components/ToastHost';
 import { UpdateModal } from './components/UpdateModal';
 import { WidgetSyncBridge } from './components/WidgetSyncBridge';
 import { CloudSyncBridge } from './components/CloudSyncBridge';
 import { TodayPage } from './pages/TodayPage';
-import { PlanPage } from './pages/PlanPage';
-import { DisciplinePage } from './pages/DisciplinePage';
-import { GrowthPage } from './pages/GrowthPage';
-import { MePage } from './pages/MePage';
 import { ensureInitialized } from './lib/db';
+
+// 非首页页面与登录弹窗按需拆包加载：首屏只解析今日页，显著缩短冷启动 JS 解析时间
+const PlanPage = lazy(() => import('./pages/PlanPage').then((m) => ({ default: m.PlanPage })));
+const DisciplinePage = lazy(() =>
+  import('./pages/DisciplinePage').then((m) => ({ default: m.DisciplinePage })),
+);
+const GrowthPage = lazy(() =>
+  import('./pages/GrowthPage').then((m) => ({ default: m.GrowthPage })),
+);
+const MePage = lazy(() => import('./pages/MePage').then((m) => ({ default: m.MePage })));
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
 import {
   getAuthSession,
   subscribeAuthModalOpen,
@@ -29,6 +37,8 @@ const AnimatedRoutes: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const lastBackRef = useRef(0);
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -36,7 +46,7 @@ const AnimatedRoutes: React.FC = () => {
     let handle: { remove: () => Promise<void> } | null = null;
 
     CapApp.addListener('backButton', () => {
-      if (location.pathname !== '/') {
+      if (pathnameRef.current !== '/') {
         navigate('/');
         return;
       }
@@ -59,18 +69,20 @@ const AnimatedRoutes: React.FC = () => {
       disposed = true;
       handle?.remove().catch(() => undefined);
     };
-  }, [location.pathname, navigate]);
+  }, [navigate]);
 
   return (
     <div key={location.pathname} className="nb-page-enter">
-      <Routes location={location}>
-        <Route path="/" element={<TodayPage />} />
-        <Route path="/plan" element={<PlanPage />} />
-        <Route path="/discipline" element={<DisciplinePage />} />
-        <Route path="/growth" element={<GrowthPage />} />
-        <Route path="/me" element={<MePage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes location={location}>
+          <Route path="/" element={<TodayPage />} />
+          <Route path="/plan" element={<PlanPage />} />
+          <Route path="/discipline" element={<DisciplinePage />} />
+          <Route path="/growth" element={<GrowthPage />} />
+          <Route path="/me" element={<MePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </div>
   );
 };
@@ -109,12 +121,16 @@ export const App: React.FC = () => {
         <CloudSyncBridge />
         <AnimatedRoutes />
       </AppShell>
-      <AuthModal
-        open={authModalOpen}
-        initialTab={authModalTab}
-        session={session}
-        onClose={() => setAuthModalOpen(false)}
-      />
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            open={authModalOpen}
+            initialTab={authModalTab}
+            session={session}
+            onClose={() => setAuthModalOpen(false)}
+          />
+        </Suspense>
+      )}
       <UpdateModal />
       <ToastHost />
     </HashRouter>

@@ -58,23 +58,35 @@ export function formatShortDay(dateKey: string): { md: string; wk: string } {
   return { md: `${m}/${d}`, wk };
 }
 
-/** 使用浏览器原生中国农历历法 Intl 计算精准农历字符串 */
+const LUNAR_DAY_NAMES = [
+  '', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
+  '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
+  '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十',
+];
+
+let cachedLunarFormatter: Intl.DateTimeFormat | null = null;
+let cachedLunarDateKey = '';
+let cachedLunarText = '';
+
+/** 使用浏览器原生中国农历历法 Intl 计算精准农历字符串（按日期缓存，避免重复构造 Intl 实例） */
 export function getLunarText(d: Date = new Date()): string {
+  const dateKey = toDateKey(d);
+  if (dateKey === cachedLunarDateKey && cachedLunarText) return cachedLunarText;
   try {
-    const fmt = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', {
-      month: 'long',
-      day: 'numeric',
-    });
-    const parts = fmt.formatToParts(d);
+    if (!cachedLunarFormatter) {
+      cachedLunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', {
+        month: 'long',
+        day: 'numeric',
+      });
+    }
+    const parts = cachedLunarFormatter.formatToParts(d);
     const month = parts.find((p) => p.type === 'month')?.value ?? '';
     const dayNum = Number(parts.find((p) => p.type === 'day')?.value ?? '1');
-    const lunarDays = [
-      '', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
-      '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
-      '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十',
-    ];
-    const dayStr = lunarDays[dayNum] || `${dayNum}日`;
-    return `农历${month}${dayStr}`;
+    const dayStr = LUNAR_DAY_NAMES[dayNum] || `${dayNum}日`;
+    const text = `农历${month}${dayStr}`;
+    cachedLunarDateKey = dateKey;
+    cachedLunarText = text;
+    return text;
   } catch {
     return '';
   }

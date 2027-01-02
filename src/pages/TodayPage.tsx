@@ -16,6 +16,7 @@ import {
 import type { TaskItem, UserTargets } from '../types/models';
 import { WeekPlanner } from '../components/WeekPlanner';
 import { WaterWaveFill } from '../components/WaterWaveFill';
+import { LiveClock } from '../components/LiveClock';
 import { DAY_MARKS_KV_KEY, getDayMarkPreset, normalizeDayMarks } from '../lib/dayMarks';
 import {
   computeUnlimitedStreakDays,
@@ -85,10 +86,29 @@ export const TodayPage: React.FC = () => {
   const [importOpen, setImportOpen] = useState(false);
   const [importInitText, setImportInitText] = useState('');
 
-  // 每秒真实走动的实时时钟
+  // 分钟级时钟：只在整分钟边界更新（秒级跳动交给独立的 LiveClock，避免整页每秒重渲染）
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    let timer: number | null = null;
+    let disposed = false;
+    const schedule = () => {
+      const d = new Date();
+      const delay = 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 60;
+      timer = window.setTimeout(() => {
+        if (disposed) return;
+        setNow(new Date());
+        schedule();
+      }, delay);
+    };
+    schedule();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') setNow(new Date());
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -101,10 +121,6 @@ export const TodayPage: React.FC = () => {
   const isTodaySelected = selectedDate === today;
   const lunar = getLunarText(now);
 
-  // 实时时分秒
-  const clockHH = String(now.getHours()).padStart(2, '0');
-  const clockMM = String(now.getMinutes()).padStart(2, '0');
-  const clockSS = String(now.getSeconds()).padStart(2, '0');
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   const targetsRow = useLiveQuery(() => db.kv.get('targets'), []);
@@ -407,22 +423,7 @@ export const TodayPage: React.FC = () => {
 
         {/* 左：真实每秒跳动时钟（HH:MM + :SS） | 右：当前时刻对应任务 */}
         <div className="nb-box flex items-stretch overflow-hidden">
-          <div
-            className="flex shrink-0 flex-col items-center justify-center border-r-[3px] bg-[#ffe600] px-3.5 py-3 text-black sm:px-5"
-            style={{ borderColor: 'var(--border-ink)' }}
-            aria-label={`实时时间 ${clockHH}:${clockMM}:${clockSS}`}
-          >
-            <div className="font-mono-index text-[28px] font-black leading-none sm:text-[34px]">
-              {clockHH}
-              <span className="clock-colon">:</span>
-              {clockMM}
-            </div>
-            <span className="font-mono-index mt-1.5 overflow-hidden border border-black bg-[#0a0a0a] px-2 py-[2px] text-[10.5px] font-black leading-none text-[#ffe600]">
-              <span key={clockSS} className="nb-sec-tick">
-                :{clockSS}
-              </span>
-            </span>
-          </div>
+          <LiveClock />
 
           <div className="flex min-w-0 flex-1 items-center justify-between gap-2.5 px-3.5 py-3 sm:px-4">
             <div key={heroSwapTick} className="mose-blur-swap min-w-0 flex-1">

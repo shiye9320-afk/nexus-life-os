@@ -124,8 +124,14 @@ export function getRestTimerSnapshot(): RestTimerSnapshot {
   return { ...state, leftSec, percent };
 }
 
+let lastEmitSignature = '';
+
 function emit() {
   const snap = getRestTimerSnapshot();
+  // 只在可见快照真正变化时通知订阅者（250ms 轮询下每秒只触发 1 次重渲染）
+  const signature = `${snap.running ? 1 : 0}|${snap.leftSec}|${snap.totalSec}|${snap.percent}|${snap.label}`;
+  if (signature === lastEmitSignature) return;
+  lastEmitSignature = signature;
   listeners.forEach((fn) => fn(snap));
 }
 
